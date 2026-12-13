@@ -422,6 +422,7 @@ typedef struct mobj_s
 
 	UINT8 dormant_flags; // Transient single-player performance state, never serialized.
 	tic_t dormant_touch;
+	UINT32 sectorcheck_pass1; // Transient: P_CheckSector id whose first pass handled this thing
 
 	// WARNING: New fields must be added separately to savegame and Lua.
 } mobj_t;

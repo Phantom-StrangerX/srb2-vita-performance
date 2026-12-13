@@ -4358,6 +4358,9 @@ void P_RadiusAttack(mobj_t *spot, mobj_t *source, fixed_t damagedist, UINT8 dama
 //  to undo the changes.
 //
 
+// Ids for P_CheckSector's trial/real pass pairing, see PIT_ChangeSector.
+static UINT32 sectorcheck_id = 0, sectorcheck_next = 0;
+
 //
 // PIT_ChangeSector
 //
@@ -4388,6 +4391,19 @@ static boolean PIT_ChangeSector(mobj_t *thing, boolean realcrush, boolean crunch
 	mobj_t *killer = NULL;
 	//If a thing is both pushable and vulnerable, it doesn't block the crusher because it gets killed.
 	boolean immunepushable = ((thing->flags & (MF_PUSHABLE | MF_SHOOTABLE)) == MF_PUSHABLE);
+
+	// P_CheckSector runs every thing twice: a trial pass, then the real one.
+	// Things that can't be crushed (not shootable, not pushable, not a player)
+	// never take damage in the real pass, it only repeats the height clip the
+	// trial pass just did. Skip that repeat in single player.
+	if (sectorcheck_id && P_SectorSkipActive()
+		&& !thing->player && !(thing->flags & (MF_SHOOTABLE|MF_PUSHABLE)))
+	{
+		if (!realcrush)
+			thing->sectorcheck_pass1 = sectorcheck_id;
+		else if (thing->sectorcheck_pass1 == sectorcheck_id)
+			return true;
+	}
 
 	if (P_DormantClip(thing)) return true;
 
@@ -4648,13 +4664,29 @@ boolean P_CheckSector(sector_t *sector, boolean crunch)
 	//
 	// killough 4/7/98: simplified to avoid using complicated counter
 
+	UINT32 myid;
+
+	// A fresh id per check; bumped again on exit so a later direct call
+	// (P_DormantRefresh) or an outer check after a nested one never matches.
+	myid = ++sectorcheck_next;
+	sectorcheck_id = myid;
+
 	// First, let's see if anything will keep it from crushing.
 	if (!P_CheckSectorHelper(sector, false, crunch))
+	{
+		sectorcheck_id = 0;
 		return true;
+	}
+
+	// A nested P_CheckSector during the trial pass changed the id; then the
+	// marks can't be trusted, so the real pass runs in full.
+	if (sectorcheck_id != myid)
+		sectorcheck_id = 0;
 
 	// Nothing blocked us, so lets crush for real!
 	P_CheckSectorHelper(sector, true, crunch);
 
+	sectorcheck_id = 0;
 	return false;
 }
 

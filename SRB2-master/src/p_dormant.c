@@ -39,6 +39,15 @@ static consvar_t cv_dormantdist = CVAR_INIT("dormantdist", "4096",
 // collides and wakes them (PIT_CheckThing calls P_DormantTouch).
 static consvar_t cv_dormantspikes = CVAR_INIT("vitadormantspikes", "On",
 	CV_SAVE, CV_OnOff, NULL);
+// Skip the repeated real pass of moving sectors for uncrushable things.
+static consvar_t cv_sectorskip = CVAR_INIT("vitasectorskip", "On",
+	CV_SAVE, CV_OnOff, NULL);
+
+static boolean DormantBlocked(void);
+boolean P_SectorSkipActive(void)
+{
+	return cv_sectorskip.value && !DormantBlocked();
+}
 
 static boolean DormantStaticSolid(mobj_t *mo)
 {
@@ -91,6 +100,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_dormant);
 	CV_RegisterVar(&cv_dormantdist);
 	CV_RegisterVar(&cv_dormantspikes);
+	CV_RegisterVar(&cv_sectorskip);
 }
 void P_DormantResetStats(void)
 {
