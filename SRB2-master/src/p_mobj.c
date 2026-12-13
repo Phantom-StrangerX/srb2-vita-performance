@@ -10513,9 +10513,19 @@ void P_SceneryThinker(mobj_t *mobj)
 			return;
 	}
 
+	// A moving floor/ceiling height-clips every spike in its sector, which
+	// clears MFE_ONGROUND even though the clip already put the spike back on
+	// its floor. Far from every player, a resting spike just rides along: no
+	// need for Z movement plus a full collision check to rediscover that.
+	if (P_SpikeRide(mobj))
+	{
+		mobj->eflags |= MFE_ONGROUND;
+		mobj->eflags &= ~(MFE_JUSTHITFLOOR|MFE_APPLYPMOMZ);
+		mobj->pmomz = 0;
+	}
 	// always do the gravity bit now, that's simpler
 	// BUT CheckPosition only if wasn't done before.
-	if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
+	else if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
 		|| ((mobj->eflags & MFE_VERTICALFLIP) && mobj->z + mobj->height != mobj->ceilingz)
 		|| (!(mobj->eflags & MFE_VERTICALFLIP) && mobj->z != mobj->floorz)
 		|| P_IsObjectInGoop(mobj))

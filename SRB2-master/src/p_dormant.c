@@ -80,6 +80,51 @@ boolean P_MineFar(mobj_t *mo)
 	return true;
 }
 
+// Spikes riding moving floors: see P_SceneryThinker.
+static consvar_t cv_spikeride = CVAR_INIT("vitaspikeride", "On",
+	CV_SAVE, CV_OnOff, NULL);
+
+static boolean NoPlayerNear(mobj_t *mo, fixed_t dist)
+{
+	INT32 i;
+	INT64 reach = (INT64)FixedMul(dist, max(FRACUNIT, mo->scale)) + mo->radius;
+	for (i = 0; i < MAXPLAYERS; ++i)
+	{
+		mobj_t *pmo;
+		if (!playeringame[i])
+			continue;
+		pmo = players[i].mo;
+		if (!pmo || P_MobjWasRemoved(pmo))
+			return false;
+		if (llabs((INT64)mo->x - pmo->x) <= reach + pmo->radius
+			&& llabs((INT64)mo->y - pmo->y) <= reach + pmo->radius)
+			return false;
+	}
+	return true;
+}
+
+boolean P_SpikeRide(mobj_t *mo)
+{
+	if (mo->type != MT_SPIKE || !(mo->flags & MF_SCENERY) || !(mo->flags & MF_SOLID))
+		return false;
+	if (!cv_spikeride.value || DormantBlocked())
+		return false;
+	if (mo->eflags & MFE_ONGROUND)
+		return false; // already resting: the normal path is cheap
+	if (mo->momx || mo->momy || mo->momz || (mo->flags & MF_NOGRAVITY))
+		return false;
+	if (mo->eflags & MFE_VERTICALFLIP)
+	{
+		if (mo->z + mo->height != mo->ceilingz)
+			return false;
+	}
+	else if (mo->z != mo->floorz)
+		return false;
+	if (P_IsObjectInGoop(mo))
+		return false;
+	return NoPlayerNear(mo, 1024*FRACUNIT);
+}
+
 boolean P_SectorSkipActive(void)
 {
 	return cv_sectorskip.value && !DormantBlocked();
@@ -138,6 +183,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_dormantspikes);
 	CV_RegisterVar(&cv_sectorskip);
 	CV_RegisterVar(&cv_minefast);
+	CV_RegisterVar(&cv_spikeride);
 }
 void P_DormantResetStats(void)
 {

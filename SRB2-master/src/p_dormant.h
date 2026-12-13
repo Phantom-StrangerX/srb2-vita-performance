@@ -20,6 +20,7 @@ boolean P_DormantClip(mobj_t *);
 boolean P_SectorSkipActive(void);
 boolean P_MineFastActive(void);
 boolean P_MineFar(mobj_t *mo);
+boolean P_SpikeRide(mobj_t *mo);
 void P_DormantRefresh(mobj_t *);
 boolean LUA_DormantHook(mobjtype_t);
 void P_DormantReport(FILE *);
