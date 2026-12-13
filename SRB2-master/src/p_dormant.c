@@ -31,7 +31,7 @@ static CV_PossibleValue_t dormant_distance[] = {{512, "MIN"}, {16384, "MAX"}, {0
 #endif
 static consvar_t cv_dormant = CVAR_INIT("vitadormant", DORMANT_DEFAULT,
 	CV_SAVE|CV_CALL, CV_OnOff, DormantChanged);
-static consvar_t cv_dormantdist = CVAR_INIT("dormantdist", "4096",
+static consvar_t cv_dormantdist = CVAR_INIT("dormantdist", "1024",
 	CV_SAVE, dormant_distance, NULL);
 // Static (non-timed) spikes and stalagmites are solid, which normally keeps
 // them awake forever. They never move or think on their own, so they may sleep
@@ -125,11 +125,13 @@ boolean P_SpikeRide(mobj_t *mo)
 	return NoPlayerNear(mo, 1024*FRACUNIT);
 }
 
-// Deep Sea Zone has more spikes and mines than the Vita's CPU can update.
-// Leave out every third one at level load. Single player only: netplay and
-// demos must match the PC game exactly.
-static consvar_t cv_thinout = CVAR_INIT("vitathinout", "On",
-	CV_SAVE, CV_OnOff, NULL);
+// The Vita's CPU can't keep up with levels full of spikes and mines. Leave
+// some out at level load, in every level: vitathinspikes is how many of every
+// three to remove (0 = none, 1 = a third, 2 = two thirds). Single player
+// only: netplay and demos must match the PC game exactly.
+static CV_PossibleValue_t thin_thirds[] = {{0, "MIN"}, {2, "MAX"}, {0, NULL}};
+static consvar_t cv_thinout = CVAR_INIT("vitathinspikes", "2",
+	CV_SAVE, thin_thirds, NULL);
 
 boolean P_ThinOutMapThing(mapthing_t *mthing, mobjtype_t type)
 {
@@ -138,12 +140,25 @@ boolean P_ThinOutMapThing(mapthing_t *mthing, mobjtype_t type)
 		return false;
 	if (!cv_thinout.value || DormantBlocked() || !mapthings)
 		return false;
-	if (!mapheaderinfo[gamemap-1] || !strstr(mapheaderinfo[gamemap-1]->lvlttl, "Deep Sea"))
-		return false;
 	if (mthing < mapthings || mthing >= mapthings + nummapthings)
 		return false;
 	idx = (size_t)(mthing - mapthings);
-	return (idx % 3) == 2;
+	if (cv_thinout.value >= 2)
+		return (idx % 3) != 0; // keep one of every three
+	return (idx % 3) == 2;     // drop one of every three
+}
+
+// Crushclaws look for players every tic while they have no target, and in
+// complex levels that sight check is expensive. Looking every 4th tic delays
+// their reaction by at most 3 tics (under a tenth of a second).
+static consvar_t cv_aithrottle = CVAR_INIT("vitaaithrottle", "On",
+	CV_SAVE, CV_OnOff, NULL);
+
+boolean P_CrushclawLookNow(mobj_t *crab)
+{
+	if (!cv_aithrottle.value || DormantBlocked())
+		return true;
+	return ((leveltime + ((size_t)crab >> 6)) & 3) == 0;
 }
 
 boolean P_SectorSkipActive(void)
@@ -206,6 +221,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_minefast);
 	CV_RegisterVar(&cv_spikeride);
 	CV_RegisterVar(&cv_thinout);
+	CV_RegisterVar(&cv_aithrottle);
 }
 void P_DormantResetStats(void)
 {

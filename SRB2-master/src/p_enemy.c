@@ -28,6 +28,7 @@
 #include "z_zone.h"
 #include "lua_hook.h"
 #include "m_cond.h" // SECRET_SKIN
+#include "p_dormant.h"
 
 #ifdef HW3SOUND
 #include "hardware/hw3sound.h"
@@ -1870,7 +1871,7 @@ void A_CrushclawAim(void *data)
 		return; // there is only one step and it is crab
 	}
 
-	if (crab->target || P_LookForPlayers(crab, true, false, actor->info->speed*crab->scale))
+	if (crab->target || (P_CrushclawLookNow(crab) && P_LookForPlayers(crab, true, false, actor->info->speed*crab->scale)))
 		ang = R_PointToAngle2(crab->x, crab->y, crab->target->x, crab->target->y);
 	else
 		ang = crab->angle + ((crab->flags2 & MF2_AMBUSH) ? ANGLE_90 : ANGLE_270);
