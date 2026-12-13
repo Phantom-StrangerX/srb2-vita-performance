@@ -33,6 +33,30 @@ static consvar_t cv_dormant = CVAR_INIT("vitadormant", DORMANT_DEFAULT,
 	CV_SAVE|CV_CALL, CV_OnOff, DormantChanged);
 static consvar_t cv_dormantdist = CVAR_INIT("dormantdist", "4096",
 	CV_SAVE, dormant_distance, NULL);
+// Static (non-timed) spikes and stalagmites are solid, which normally keeps
+// them awake forever. They never move or think on their own, so they may sleep
+// too: they stay in the blockmap, so anything that bumps into them still
+// collides and wakes them (PIT_CheckThing calls P_DormantTouch).
+static consvar_t cv_dormantspikes = CVAR_INIT("vitadormantspikes", "On",
+	CV_SAVE, CV_OnOff, NULL);
+
+static boolean DormantStaticSolid(mobj_t *mo)
+{
+	if (!cv_dormantspikes.value)
+		return false;
+	switch (mo->type)
+	{
+		case MT_SPIKE:
+		case MT_WALLSPIKE:
+		case MT_DSZSTALAGMITE:
+		case MT_DSZ2STALAGMITE:
+			// Pop-up spikes lose MF_SCENERY at spawn and run on a timer; their
+			// rhythm is visible, so they always stay awake.
+			return (mo->flags & MF_SCENERY) != 0;
+		default:
+			return false;
+	}
+}
 
 static boolean DormantBlocked(void)
 {
@@ -66,6 +90,7 @@ void P_DormantInit(void)
 {
 	CV_RegisterVar(&cv_dormant);
 	CV_RegisterVar(&cv_dormantdist);
+	CV_RegisterVar(&cv_dormantspikes);
 }
 void P_DormantResetStats(void)
 {
@@ -107,7 +132,8 @@ static boolean DormantEligible(mobj_t *mo)
 		|| mo->momx || mo->momy || mo->momz || mo->scale != mo->destscale
 		|| mo->type >= MT_FIRSTFREESLOT || mo->dormant_touch == leveltime
 		|| (mo->dormant_flags & DORMANT_WAKE)
-		|| (mo->flags & (MF_ENEMY|MF_BOSS|MF_MISSILE|MF_PUSHABLE|MF_SPRING|MF_SOLID))
+		|| (mo->flags & (MF_ENEMY|MF_BOSS|MF_MISSILE|MF_PUSHABLE|MF_SPRING))
+		|| ((mo->flags & MF_SOLID) && !DormantStaticSolid(mo))
 		|| (mo->info->flags & MF_PUSHABLE) || LUA_DormantHook(mo->type)) return false;
 	refs[0] = mo->target; refs[1] = mo->tracer; refs[2] = mo->hnext;
 	refs[3] = mo->hprev; refs[4] = mo->dontdrawforviewmobj;
