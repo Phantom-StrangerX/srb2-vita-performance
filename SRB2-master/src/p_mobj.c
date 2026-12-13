@@ -13612,6 +13612,9 @@ mobj_t *P_SpawnMapThing(mapthing_t *mthing)
 		i = P_GetMobjtypeSubstitute(mthing, i);
 		if (i == MT_NULL) // Don't spawn mobj
 			return mobj;
+
+		if (P_ThinOutMapThing(mthing, i))
+			return mobj;
 	}
 
 	x = mthing->x << FRACBITS;
