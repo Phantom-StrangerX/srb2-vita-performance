@@ -9459,6 +9459,13 @@ static boolean P_MobjRegularThink(mobj_t *mobj)
 	case MT_BIGMINE:
 		mobj->extravalue1 += 3;
 		mobj->extravalue1 %= 360;
+		if (P_MineFastActive())
+		{
+			// Bobbing only changes z. Blockmap and sector links depend on x/y
+			// alone, so relinking every tic is wasted work.
+			mobj->z += FINESINE(mobj->extravalue1*(FINEMASK + 1)/360);
+			break;
+		}
 		P_UnsetThingPosition(mobj);
 		mobj->z += FINESINE(mobj->extravalue1*(FINEMASK + 1)/360);
 		P_SetThingPosition(mobj);
@@ -10287,8 +10294,10 @@ void P_MobjThinker(mobj_t *mobj)
 
 	// always do the gravity bit now, that's simpler
 	VPROF_ENTER(VPROF_Z);
+	if (mobj->type == MT_BIGMINE && P_MineFar(mobj))
+		; // idle, unmoving and far from every player: only the bob matters
 	// BUT CheckPosition only if wasn't done before.
-	if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
+	else if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
 		|| ((mobj->eflags & MFE_VERTICALFLIP) && mobj->z + mobj->height != mobj->ceilingz)
 		|| (!(mobj->eflags & MFE_VERTICALFLIP) && mobj->z != mobj->floorz)
 		|| P_IsObjectInGoop(mobj))

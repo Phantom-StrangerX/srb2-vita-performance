@@ -43,7 +43,43 @@ static consvar_t cv_dormantspikes = CVAR_INIT("vitadormantspikes", "On",
 static consvar_t cv_sectorskip = CVAR_INIT("vitasectorskip", "On",
 	CV_SAVE, CV_OnOff, NULL);
 
+// Big mines: skip relinking on bob, and skip Z movement/collision checks
+// while idle and far from every player (they only notice players at 224).
+static consvar_t cv_minefast = CVAR_INIT("vitaminefast", "On",
+	CV_SAVE, CV_OnOff, NULL);
+#define MINE_FAR_DIST (1024*FRACUNIT)
+
 static boolean DormantBlocked(void);
+boolean P_MineFastActive(void)
+{
+	return cv_minefast.value && !DormantBlocked();
+}
+
+boolean P_MineFar(mobj_t *mo)
+{
+	INT32 i;
+	INT64 reach;
+	if (!P_MineFastActive())
+		return false;
+	if (mo->momx || mo->momy || mo->momz || mo->scale != mo->destscale
+		|| mo->state != &states[S_BIGMINE_IDLE] || mo->health <= 0)
+		return false;
+	reach = (INT64)FixedMul(MINE_FAR_DIST, max(FRACUNIT, mo->scale)) + mo->radius;
+	for (i = 0; i < MAXPLAYERS; ++i)
+	{
+		mobj_t *pmo;
+		if (!playeringame[i])
+			continue;
+		pmo = players[i].mo;
+		if (!pmo || P_MobjWasRemoved(pmo))
+			return false; // be safe while a player respawns
+		if (llabs((INT64)mo->x - pmo->x) <= reach + pmo->radius
+			&& llabs((INT64)mo->y - pmo->y) <= reach + pmo->radius)
+			return false;
+	}
+	return true;
+}
+
 boolean P_SectorSkipActive(void)
 {
 	return cv_sectorskip.value && !DormantBlocked();
@@ -101,6 +137,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_dormantdist);
 	CV_RegisterVar(&cv_dormantspikes);
 	CV_RegisterVar(&cv_sectorskip);
+	CV_RegisterVar(&cv_minefast);
 }
 void P_DormantResetStats(void)
 {
