@@ -179,6 +179,19 @@ static void RT_DrawBatches(rtbuf_t *b, rtcmd_t *c)
 	ps_hw_numcolors.value.i = colors;
 }
 
+// Arguments of a queued model draw. The model data itself only changes when
+// a model is loaded (that path still syncs), so the render thread can draw
+// it later from these copies instead of the game waiting for it every time.
+typedef struct
+{
+	model_t *model;
+	INT32 frame, nextframe;
+	float duration, tics, hscale, vscale;
+	UINT8 flipped, hflipped;
+	FTransform pos;
+	FSurfaceInfo surf;
+} rtmodelargs_t;
+
 static void RT_Replay(rtbuf_t *b)
 {
 	size_t i;
@@ -720,18 +733,6 @@ static void RT_ClearMipMapCache(void)
 	RT_DIRECT(rtreal.pfnClearMipMapCache());
 }
 
-// Arguments of a queued model draw. The model data itself only changes when
-// a model is loaded (that path still syncs), so the render thread can draw
-// it later from these copies instead of the game waiting for it every time.
-typedef struct
-{
-	model_t *model;
-	INT32 frame, nextframe;
-	float duration, tics, hscale, vscale;
-	UINT8 flipped, hflipped;
-	FTransform pos;
-	FSurfaceInfo surf;
-} rtmodelargs_t;
 
 static void RT_DrawModel(model_t *model, INT32 frame, float duration, float tics, INT32 nextframe, FTransform *pos, float hscale, float vscale, UINT8 flipped, UINT8 hflipped, FSurfaceInfo *surf)
 {
