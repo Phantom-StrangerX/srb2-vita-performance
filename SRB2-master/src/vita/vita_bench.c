@@ -63,6 +63,9 @@ static benchstate_t state = BS_OFF;
 static UINT64 statestart, benchstart;
 static angle_t startangle;
 static tic_t bench_movedtic;
+static boolean bench_waitreload;
+static tic_t bench_oldtic;
+static INT16 bench_oldmap;
 static FILE *out;
 
 static char *Bench_Trim(char *s)
@@ -188,7 +191,7 @@ void VITA_BenchInit(void)
 		{
 			static const char *names[] = {"vitadormant", "dormantdist", "vitathinspikes",
 				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar",
-				"vitazones", "vitazoneradius"};
+				"vitazones", "vitazoneradius", "vitazonesections"};
 			size_t n;
 			fprintf(out, "Settings:");
 			for (n = 0; n < sizeof names / sizeof *names; n++)
@@ -276,6 +279,21 @@ static void Bench_NextItem(void)
 	state = BS_LOADING;
 	statestart = VITA_FrameClock();
 	bench_movedtic = 0;
+	// The map command runs later: don't mistake the level still loaded (which
+	// may be the same map) for the new one.
+	bench_waitreload = (gamestate == GS_LEVEL);
+	bench_oldtic = leveltime;
+	bench_oldmap = gamemap;
+}
+
+static void Bench_Log(const char *msg)
+{
+	I_OutputMsg("%s: %s\n", Bench_Label(), msg);
+	if (out)
+	{
+		fprintf(out, "%s: %s\n", Bench_Label(), msg);
+		fflush(out);
+	}
 }
 
 // Move the player to star post N (its number as the game counts it).
@@ -373,6 +391,12 @@ void VITA_BenchFrame(void)
 		case BS_LOADING:
 			if (items[itemidx].map)
 			{
+				if (bench_waitreload)
+				{
+					if (gamestate == GS_LEVEL && gamemap == bench_oldmap && leveltime >= bench_oldtic)
+						break; // old level still running
+					bench_waitreload = false;
+				}
 				if (gamestate == GS_LEVEL && gamemap == items[itemidx].map && leveltime > 0 && player->mo)
 				{
 					if (items[itemidx].starpost)
@@ -381,13 +405,14 @@ void VITA_BenchFrame(void)
 						{
 							if (leveltime < TICRATE)
 								break; // let the level settle first
+							Bench_Log("moving to star post");
 							if (!Bench_MoveToStarpost(player, items[itemidx].starpost))
 							{
-								if (out)
-									fprintf(out, "%s: no such star post, skipped\n", Bench_Label());
+								Bench_Log("no such star post, skipped");
 								Bench_NextItem();
 								break;
 							}
+							Bench_Log("moved, settling");
 							bench_movedtic = leveltime;
 							break;
 						}
