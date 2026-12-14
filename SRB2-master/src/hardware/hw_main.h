@@ -24,7 +24,8 @@
 
 typedef struct
 {
-	UINT64 frames, sprites, shadows, splits, plains;
+	UINT64 frames, sprites, shadows, splits, plains, precips, others;
+	UINT64 precip_us, other_us, rtwait_n, rtwait_us;
 	UINT64 total_us, shadow_us, shadowz_us, split_us, plain_us, mapped_us, poly_us, linkfinish_us;
 } hwr_sprstats_t;
 #ifdef __vita__

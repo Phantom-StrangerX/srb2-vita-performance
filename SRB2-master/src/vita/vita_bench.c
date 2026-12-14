@@ -383,12 +383,15 @@ static void Bench_EndSegment(void)
 		hwr_sprstats_on = false;
 		fprintf(out, "Sprites|%s|frames=%llu|per_frame: sprites=%.0f shadows=%.0f split=%.0f plain=%.0f"
 			"|ms_per_frame: total=%.2f shadows=%.2f (of which shadow_z=%.2f) split_sprites=%.2f plain_sprites=%.2f"
-			" image_lookup=%.2f polygon_submit=%.2f linkdraw_finish=%.2f\n",
+			" image_lookup=%.2f polygon_submit=%.2f linkdraw_finish=%.2f"
+			"|rain_or_snow: per_frame=%.0f ms_per_frame=%.2f|render_thread_waits: total=%llu ms_total=%.1f\n",
 			copy, (unsigned long long)s->frames,
 			s->sprites / f, s->shadows / f, s->splits / f, s->plains / f,
 			s->total_us / f / 1000.0, s->shadow_us / f / 1000.0, s->shadowz_us / f / 1000.0,
 			s->split_us / f / 1000.0, s->plain_us / f / 1000.0,
-			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0);
+			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0,
+			s->precips / f, s->precip_us / f / 1000.0,
+			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0);
 	}
 #ifdef SRB2_PERF_COUNT
 	if (counter)

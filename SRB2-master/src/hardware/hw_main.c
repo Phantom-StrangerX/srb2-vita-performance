@@ -5399,7 +5399,15 @@ static void HWR_DrawSprites(void)
 		if (spr->bbox)
 			HWR_DrawBoundingBox(spr);
 		else if (spr->precip)
+		{
+			UINT64 tq = SPRT_NOW();
 			HWR_DrawPrecipitationSprite(spr);
+			SPRT_ADD(precip_us, tq);
+#ifdef __vita__
+			if (hwr_sprstats_on)
+				hwr_sprstats.precips++;
+#endif
+		}
 		else
 		{
 			if (spr->mobj && spr->mobj->shadowscale && cv_shadow.value && !skipshadow)

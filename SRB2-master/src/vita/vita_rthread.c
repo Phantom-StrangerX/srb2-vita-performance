@@ -311,10 +311,20 @@ static void RT_Release(void)
 	sceKernelSignalSema(rtdone, 1);
 }
 
+#include "../hardware/hw_main.h"
 #define RT_DIRECT(call) \
 	do { \
 		boolean wasactive = rtactive; \
-		if (wasactive) RT_Flush(); \
+		if (wasactive) \
+		{ \
+			UINT64 rtw0 = hwr_sprstats_on ? VITA_FrameClock() : 0; \
+			RT_Flush(); \
+			if (hwr_sprstats_on) \
+			{ \
+				hwr_sprstats.rtwait_n++; \
+				hwr_sprstats.rtwait_us += VITA_FrameClock() - rtw0; \
+			} \
+		} \
 		call; \
 		if (wasactive) RT_Release(); \
 	} while (0)
