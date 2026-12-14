@@ -723,8 +723,9 @@ void P_DormantReport(FILE *out)
 		(unsigned long long)dormant_checks, (unsigned long long)dormant_skips,
 		(unsigned long long)dormant_wakes, (unsigned long long)dormant_refreshes,
 		(unsigned long long)dormant_clips);
-	fprintf(out, "Zones|map=MAP%02d|active=%u|routepoints=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
-		gamemap, (unsigned)(cv_zones.value && zone_ok), zone_npts, zone_player + 1,
+	fprintf(out, "Zones|map=MAP%02d|switch=%s|built=%u|active=%u|routepoints=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
+		gamemap, cv_zones.value ? "on" : "off", (unsigned)zone_built,
+		(unsigned)(cv_zones.value && zone_ok), zone_npts, zone_player + 1,
 		zone_tics ? (double)zone_hard_total / (double)zone_tics : 0.0, cv_zoneradius.value);
 	fflush(out);
 }

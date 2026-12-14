@@ -102,6 +102,8 @@ static void Bench_ParseLine(char *line)
 		unsigned long seconds = strtoul(s + 10, &end, 10);
 		stabilityseconds = (!*end && seconds >= 1800 && seconds <= 3600) ? (UINT32)seconds : 1;
 	}
+	else if (!strnicmp(s, "set ", 4))
+		COM_ImmedExecute(va("%s\n", Bench_Trim(s + 4))); // e.g. "set vitazones on"
 	else if (!strnicmp(s, "addon ", 6) && numaddons < 4)
 		strlcpy(addons[numaddons++], Bench_Trim(s + 6), sizeof addons[0]);
 	else if (!strnicmp(s, "demo ", 5) && numitems < BENCH_MAXITEMS)
@@ -173,6 +175,19 @@ void VITA_BenchInit(void)
 	{
 		fprintf(out, "SRB2 Vita benchmark, %s, %d items, %u s per map, profile %s\n",
 			compdate, (int)numitems, (unsigned)(BENCH_RUN_US / 1000000), profile ? "on" : "off");
+		{
+			static const char *names[] = {"vitadormant", "dormantdist", "vitathinspikes",
+				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar",
+				"vitazones", "vitazoneradius"};
+			size_t n;
+			fprintf(out, "Settings:");
+			for (n = 0; n < sizeof names / sizeof *names; n++)
+			{
+				consvar_t *cv = CV_FindVar(names[n]);
+				fprintf(out, " %s=%s", names[n], cv ? cv->string : "?");
+			}
+			fprintf(out, "\n");
+		}
 		fprintf(out, "Sampling %s\n", sample ? "on" : "off");
 		if (counter) fprintf(out, "Counting on: 60 seconds per map; every original query executes\n");
 		if (sample) fprintf(out, "Sampling minimum: 20000 logic samples per map, extends beyond 10 seconds, 900-second limit\n");
