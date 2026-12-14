@@ -63,6 +63,7 @@ static benchstate_t state = BS_OFF;
 static UINT64 statestart, benchstart;
 static angle_t startangle;
 static tic_t bench_movedtic;
+static INT32 bench_moveresult; // 0 idle, 2 requested, 1 moved, -1 no such star post
 static boolean bench_waitreload;
 static tic_t bench_oldtic;
 static INT16 bench_oldmap;
@@ -288,7 +289,7 @@ static void Bench_NextItem(void)
 	bench_oldmap = gamemap;
 }
 
-static INT32 bench_moveresult; // 0 pending, 1 moved, -1 no such star post
+
 static void Bench_Log(const char *msg);
 static boolean Bench_MoveToStarpost(player_t *player, INT32 num);
 
