@@ -3737,6 +3737,19 @@ static gl_vissprite_t *gl_visspritechunks[MAXVISSPRITES >> VISSPRITECHUNKBITS] =
 #ifdef __vita__
 // The skybox's sprites go after the main view's, which wait their turn
 static UINT32 gl_visspritebase;
+
+#ifdef __vita__
+#include "../vita/vita_framelog.h"
+// Sprite drawing breakdown for the benchmark ("spritestats"). Clock reads
+// cost about 0.7 us, so this only runs when the benchmark asks for it.
+boolean hwr_sprstats_on;
+hwr_sprstats_t hwr_sprstats;
+#define SPRT_NOW() (hwr_sprstats_on ? VITA_FrameClock() : 0)
+#define SPRT_ADD(field, t0) do { if (hwr_sprstats_on) hwr_sprstats.field += VITA_FrameClock() - (t0); } while (0)
+#else
+#define SPRT_NOW() 0
+#define SPRT_ADD(field, t0) do { (void)(t0); } while (0)
+#endif
 #endif
 
 // --------------------------------------------------------------------------
@@ -3857,7 +3870,11 @@ static void HWR_DrawDropShadow(mobj_t *thing, fixed_t scale)
 		R_InterpolateMobjState(thing, FRACUNIT, &interp);
 	}
 
-	groundz = R_GetShadowZ(thing, &groundslope);
+	{
+		UINT64 t0 = SPRT_NOW();
+		groundz = R_GetShadowZ(thing, &groundslope);
+		SPRT_ADD(shadowz_us, t0);
+	}
 
 	heightsec = thing->subsector->sector->heightsec;
 	if (viewplayer->mo && viewplayer->mo->subsector)
@@ -3883,7 +3900,18 @@ static void HWR_DrawDropShadow(mobj_t *thing, fixed_t scale)
 	if (alpha >= 255) return;
 	alpha = 255 - alpha;
 
-	gpatch = (patch_t *)W_CachePatchName("DSHADOW", PU_SPRITE);
+	{
+		// Look the shadow image up by number, not by name, every time: the
+		// number only changes when files are added.
+		static lumpnum_t shadowlump = LUMPERROR;
+		static UINT16 shadowwads = 0;
+		if (shadowlump == LUMPERROR || shadowwads != numwadfiles)
+		{
+			shadowlump = W_CheckNumForName("DSHADOW");
+			shadowwads = numwadfiles;
+		}
+		gpatch = (shadowlump != LUMPERROR) ? (patch_t *)W_CachePatchNum(shadowlump, PU_SPRITE) : NULL;
+	}
 	if (!(gpatch && ((GLPatch_t *)gpatch->hardware)->mipmap->format)) return;
 	HWR_GetPatch(gpatch);
 
@@ -4062,7 +4090,11 @@ static void HWR_SplitSprite(gl_vissprite_t *spr)
 	// cache the patch in the graphics card memory
 	//12/12/99: Hurdler: same comment as above (for md2)
 	//Hurdler: 25/04/2000: now support colormap in hardware mode
-	HWR_GetMappedPatch(gpatch, spr->colormap);
+	{
+		UINT64 t0 = SPRT_NOW();
+		HWR_GetMappedPatch(gpatch, spr->colormap);
+		SPRT_ADD(mapped_us, t0);
+	}
 
 	baseWallVerts[0].x = baseWallVerts[3].x = spr->x1;
 	baseWallVerts[2].x = baseWallVerts[1].x = spr->x2;
@@ -4291,7 +4323,7 @@ static void HWR_SplitSprite(gl_vissprite_t *spr)
 
 		Surf.PolyColor.s.alpha = alpha;
 
-		HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false);
+		{ UINT64 tp = SPRT_NOW(); HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false); SPRT_ADD(poly_us, tp); }
 
 		if (use_linkdraw_hack)
 			HWR_LinkDrawHackAdd(wallVerts, spr);
@@ -4320,7 +4352,7 @@ static void HWR_SplitSprite(gl_vissprite_t *spr)
 
 	Surf.PolyColor.s.alpha = alpha;
 
-	HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false);
+	{ UINT64 tp = SPRT_NOW(); HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false); SPRT_ADD(poly_us, tp); }
 
 	if (use_linkdraw_hack)
 		HWR_LinkDrawHackAdd(wallVerts, spr);
@@ -4540,7 +4572,11 @@ static void HWR_DrawSprite(gl_vissprite_t *spr)
 	// cache the patch in the graphics card memory
 	//12/12/99: Hurdler: same comment as above (for md2)
 	//Hurdler: 25/04/2000: now support colormap in hardware mode
-	HWR_GetMappedPatch(gpatch, spr->colormap);
+	{
+		UINT64 t0 = SPRT_NOW();
+		HWR_GetMappedPatch(gpatch, spr->colormap);
+		SPRT_ADD(mapped_us, t0);
+	}
 
 	if (spr->flip)
 	{
@@ -4687,7 +4723,7 @@ static void HWR_DrawSprite(gl_vissprite_t *spr)
 			blend |= PF_ColorMapped;
 		}
 
-		HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false);
+		{ UINT64 tp = SPRT_NOW(); HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false); SPRT_ADD(poly_us, tp); }
 
 		if (use_linkdraw_hack)
 			HWR_LinkDrawHackAdd(wallVerts, spr);
@@ -4792,7 +4828,7 @@ static inline void HWR_DrawPrecipitationSprite(gl_vissprite_t *spr)
 		blend |= PF_ColorMapped;
 	}
 
-	HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false);
+	{ UINT64 tp = SPRT_NOW(); HWR_ProcessPolygon(&Surf, wallVerts, 4, blend|PF_Modulated, shader, false); SPRT_ADD(poly_us, tp); }
 }
 
 // --------------------------------------------------------------------------
@@ -5316,18 +5352,50 @@ static void HWR_CreateDrawNodes(void)
 // --------------------------------------------------------------------------
 
 // added the stransform so they can be switched as drawing happenes so MD2s and sprites are sorted correctly with each other
+static void HWR_DrawSpriteTimed(gl_vissprite_t *spr)
+{
+#ifdef __vita__
+	if (hwr_sprstats_on)
+	{
+		boolean split = spr->mobj && spr->mobj->subsector && spr->mobj->subsector->sector->numlights
+			&& !R_ThingIsFloorSprite(spr->mobj);
+		UINT64 t0 = VITA_FrameClock();
+		HWR_DrawSprite(spr);
+		if (split)
+		{
+			hwr_sprstats.splits++;
+			hwr_sprstats.split_us += VITA_FrameClock() - t0;
+		}
+		else
+		{
+			hwr_sprstats.plains++;
+			hwr_sprstats.plain_us += VITA_FrameClock() - t0;
+		}
+		return;
+	}
+#endif
+	HWR_DrawSprite(spr);
+}
+
 static void HWR_DrawSprites(void)
 {
 	UINT32 i;
 	boolean skipshadow = false; // skip shadow if it was drawn already for a linkdraw sprite encountered earlier in the list
+	UINT64 tall = SPRT_NOW();
 	HWD.pfnSetSpecialState(HWD_SET_MODEL_LIGHTING, cv_glmodellighting.value);
 #ifdef __vita__
+	if (hwr_sprstats_on)
+		hwr_sprstats.frames++;
 	for (i = 0; i < gl_visspritecount - gl_visspritebase; i++)
 #else
 	for (i = 0; i < gl_visspritecount; i++)
 #endif
 	{
 		gl_vissprite_t *spr = gl_vsprorder[i];
+#ifdef __vita__
+		if (hwr_sprstats_on)
+			hwr_sprstats.sprites++;
+#endif
 		if (spr->bbox)
 			HWR_DrawBoundingBox(spr);
 		else if (spr->precip)
@@ -5336,7 +5404,13 @@ static void HWR_DrawSprites(void)
 		{
 			if (spr->mobj && spr->mobj->shadowscale && cv_shadow.value && !skipshadow)
 			{
+				UINT64 ts = SPRT_NOW();
 				HWR_DrawDropShadow(spr->mobj, spr->mobj->shadowscale);
+				SPRT_ADD(shadow_us, ts);
+#ifdef __vita__
+				if (hwr_sprstats_on)
+					hwr_sprstats.shadows++;
+#endif
 			}
 
 			if ((spr->mobj->flags2 & MF2_LINKDRAW) && spr->mobj->tracer)
@@ -5363,21 +5437,21 @@ static void HWR_DrawSprites(void)
 			if (spr->mobj && spr->mobj->skin && spr->mobj->sprite == SPR_PLAY)
 			{
 				if (!cv_glmodels.value || !md2_playermodels[((skin_t*)spr->mobj->skin)->skinnum].found || md2_playermodels[((skin_t*)spr->mobj->skin)->skinnum].scale < 0.0f)
-					HWR_DrawSprite(spr);
+					HWR_DrawSpriteTimed(spr);
 				else
 				{
 					if (!HWR_DrawModel(spr))
-						HWR_DrawSprite(spr);
+						HWR_DrawSpriteTimed(spr);
 				}
 			}
 			else
 			{
 				if (!cv_glmodels.value || !md2_models[spr->mobj->sprite].found || md2_models[spr->mobj->sprite].scale < 0.0f)
-					HWR_DrawSprite(spr);
+					HWR_DrawSpriteTimed(spr);
 				else
 				{
 					if (!HWR_DrawModel(spr))
-						HWR_DrawSprite(spr);
+						HWR_DrawSpriteTimed(spr);
 				}
 			}
 		}
@@ -5386,7 +5460,12 @@ static void HWR_DrawSprites(void)
 
 	// At the end of sprite drawing, draw shapes of linkdraw sprites to z-buffer, so they
 	// don't get drawn over by transparent surfaces.
-	HWR_LinkDrawHackFinish();
+	{
+		UINT64 tl = SPRT_NOW();
+		HWR_LinkDrawHackFinish();
+		SPRT_ADD(linkfinish_us, tl);
+	}
+	SPRT_ADD(total_us, tall);
 	// Work around a r_opengl.c bug with PF_Invisible by making this SetBlend call
 	// where PF_Invisible is off and PF_Masked is on.
 	// (Other states probably don't matter. Here I left them same as in LinkDrawHackFinish)

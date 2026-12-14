@@ -28,6 +28,7 @@
 #include "vita_bench.h"
 #include "vita_prof.h"
 #include "../perf_count.h"
+#include "../hardware/hw_main.h"
 
 #define BENCH_RUN_US     10000000ULL
 #define BENCH_TIMEOUT_US 45000000ULL
@@ -57,6 +58,7 @@ static INT32 numaddons;
 static boolean profile;
 static boolean sample;
 static boolean counter;
+static boolean spritestats;
 static UINT32 stabilityseconds;
 static UINT64 stabilitystart;
 static benchstate_t state = BS_OFF;
@@ -102,6 +104,8 @@ static void Bench_ParseLine(char *line)
 		sample = true;
 	else if (!stricmp(s, "count"))
 		counter = true;
+	else if (!stricmp(s, "spritestats"))
+		spritestats = true;
 	else if (!strnicmp(s, "stability ", 10))
 	{
 		char *end;
@@ -348,6 +352,8 @@ static void Bench_StartSegment(UINT64 now)
 	statestart = now;
 	VITA_FrameSegmentBegin();
 	P_DormantResetStats();
+	memset(&hwr_sprstats, 0, sizeof hwr_sprstats);
+	hwr_sprstats_on = spritestats;
 #ifdef SRB2_PERF_COUNT
 	if (counter)
 	{
@@ -370,6 +376,20 @@ static void Bench_EndSegment(void)
 	strlcpy(copy, label, sizeof copy);
 	VITA_FrameSegmentEnd(copy, out);
 	P_DormantReport(out);
+	if (spritestats && out)
+	{
+		const hwr_sprstats_t *s = &hwr_sprstats;
+		double f = s->frames ? (double)s->frames : 1.0;
+		hwr_sprstats_on = false;
+		fprintf(out, "Sprites|%s|frames=%llu|per_frame: sprites=%.0f shadows=%.0f split=%.0f plain=%.0f"
+			"|ms_per_frame: total=%.2f shadows=%.2f (of which shadow_z=%.2f) split_sprites=%.2f plain_sprites=%.2f"
+			" image_lookup=%.2f polygon_submit=%.2f linkdraw_finish=%.2f\n",
+			copy, (unsigned long long)s->frames,
+			s->sprites / f, s->shadows / f, s->splits / f, s->plains / f,
+			s->total_us / f / 1000.0, s->shadow_us / f / 1000.0, s->shadowz_us / f / 1000.0,
+			s->split_us / f / 1000.0, s->plain_us / f / 1000.0,
+			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0);
+	}
 #ifdef SRB2_PERF_COUNT
 	if (counter)
 	{

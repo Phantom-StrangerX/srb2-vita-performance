@@ -22,6 +22,16 @@
 
 #include "../m_perfstats.h"
 
+typedef struct
+{
+	UINT64 frames, sprites, shadows, splits, plains;
+	UINT64 total_us, shadow_us, shadowz_us, split_us, plain_us, mapped_us, poly_us, linkfinish_us;
+} hwr_sprstats_t;
+#ifdef __vita__
+extern boolean hwr_sprstats_on;
+extern hwr_sprstats_t hwr_sprstats;
+#endif
+
 // Startup & Shutdown the hardware mode renderer
 void HWR_Startup(void);
 void HWR_Switch(void);
