@@ -808,7 +808,11 @@ static unsigned PIT_DoCheckThing(mobj_t *thing)
 	if (abs(thing->x - tmx) >= blockdist || abs(thing->y - tmy) >= blockdist)
 		return CHECKTHING_NOCOLLIDE;
 
-	P_DormantTouch(thing);
+	// A frozen (zone) object is only woken by something active touching it;
+	// idle neighbours (stacked barrels, a guard and its shield) would
+	// otherwise keep waking each other forever.
+	if (!thing->zone_flags || P_ZoneTouchWakes(tmthing))
+		P_DormantTouch(thing);
 	P_DormantTouch(tmthing);
 	I_Assert(!P_MobjWasRemoved(tmthing));
 	I_Assert(!P_MobjWasRemoved(thing));

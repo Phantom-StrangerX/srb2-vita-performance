@@ -729,6 +729,17 @@ boolean P_DormantSkip(mobj_t *mo)
 	mo->dormant_flags &= ~DORMANT_WAKE;
 	return false;
 }
+boolean P_ZoneTouchWakes(mobj_t *t)
+{
+	if (!t || P_MobjWasRemoved(t))
+		return false;
+	if (t->player || (t->flags & (MF_MISSILE|MF_BOSS)) || t->momx || t->momy || t->momz)
+		return true;
+	if ((t->flags & MF_ENEMY) && t->target && !P_MobjWasRemoved(t->target) && t->target->player)
+		return true;
+	return false;
+}
+
 boolean P_DormantClip(mobj_t *mo)
 {
 	if (p_dormant_active && !(mo->flags & MF_PUSHABLE)
