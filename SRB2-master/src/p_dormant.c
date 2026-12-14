@@ -18,7 +18,8 @@
 #include <math.h>
 
 // Zone state (defined with the zone code below).
-static consvar_t cv_zones, cv_zoneradius, cv_zonedebug;
+static consvar_t cv_zones, cv_zoneradius, cv_zonedebug, cv_zonesections;
+static INT32 zone_sections = 3;
 static boolean zone_built, zone_ok, zone_on;
 static INT32 zone_npts, zone_player;
 static tic_t zone_announce;
@@ -302,6 +303,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_zoneradius);
 	CV_RegisterVar(&cv_zonedebug);
+	CV_RegisterVar(&cv_zonesections);
 }
 void P_DormantResetStats(void)
 {
@@ -390,7 +392,6 @@ static boolean DormantEligible(mobj_t *mo)
 // ---------------------------------------------------------------------------
 #define ZONE_HARD 1u
 #define ZONE_MAXPOINTS 64
-#define ZONE_SECTIONS 3
 #define ZONE_HYST 512
 #define ZONE_MINAWAKE (3*TICRATE)
 
@@ -398,6 +399,11 @@ static consvar_t cv_zones = CVAR_INIT("vitazones", "Off", CV_SAVE, CV_OnOff, NUL
 static CV_PossibleValue_t zone_radius_cons[] = {{1024, "MIN"}, {16384, "MAX"}, {0, NULL}};
 static consvar_t cv_zoneradius = CVAR_INIT("vitazoneradius", "3072", CV_SAVE, zone_radius_cons, NULL);
 static consvar_t cv_zonedebug = CVAR_INIT("vitazonedebug", "On", CV_SAVE, CV_OnOff, NULL);
+// Sections per level: 0 = Auto (one per ~800 objects, 3 to 6), or a fixed
+// 3 to 8. Never more than the level has route points.
+static CV_PossibleValue_t zone_sections_cons[] = {{0, "MIN"}, {8, "MAX"}, {0, NULL}};
+static consvar_t cv_zonesections = CVAR_INIT("vitazonesections", "0", CV_SAVE, zone_sections_cons, NULL);
+#define ZONE_OBJS_PER_SECTION 800
 
 static struct { fixed_t x, y, z; UINT8 section; } zone_pts[ZONE_MAXPOINTS];
 static boolean zone_built, zone_ok, zone_on;
@@ -448,7 +454,7 @@ static void ZoneBuild(void)
 {
 	thinker_t *th;
 	INT32 orders[ZONE_MAXPOINTS], uniq[ZONE_MAXPOINTS];
-	INT32 i, j, nuniq = 0;
+	INT32 i, j, nuniq = 0, nobjs = 0, want;
 
 	zone_built = true;
 	zone_ok = false;
@@ -475,9 +481,12 @@ static void ZoneBuild(void)
 	for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
 	{
 		mobj_t *mo;
+		if (th->function == (actionf_p1)P_SceneryThinker)
+			nobjs++;
 		if (th->function != (actionf_p1)P_MobjThinker)
 			continue;
 		mo = (mobj_t *)th;
+		nobjs++;
 		if (mo->type != MT_STARPOST || P_MobjWasRemoved(mo) || zone_npts >= ZONE_MAXPOINTS)
 			continue;
 		zone_pts[zone_npts].x = mo->x;
@@ -494,7 +503,7 @@ static void ZoneBuild(void)
 		if (!nuniq || uniq[nuniq-1] != uniq[i])
 			uniq[nuniq++] = uniq[i];
 
-	if (nuniq < ZONE_SECTIONS)
+	if (nuniq < 3)
 	{
 		if (cv_zonedebug.value)
 			CONS_Printf("Zones: off for this level (only %d route points)\n", nuniq);
@@ -502,15 +511,25 @@ static void ZoneBuild(void)
 		return;
 	}
 
+	if (cv_zonesections.value >= 3)
+		want = cv_zonesections.value;
+	else
+	{
+		want = nobjs / ZONE_OBJS_PER_SECTION;
+		if (want < 3) want = 3;
+		if (want > 6) want = 6;
+	}
+	zone_sections = min(want, nuniq);
+
 	for (i = 0; i < zone_npts; ++i)
 	{
 		for (j = 0; j < nuniq && uniq[j] != orders[i]; ++j)
 			;
-		zone_pts[i].section = (UINT8)((j * ZONE_SECTIONS) / nuniq);
+		zone_pts[i].section = (UINT8)((j * zone_sections) / nuniq);
 	}
 	zone_ok = true;
 	if (cv_zonedebug.value)
-		CONS_Printf("Zones: on, %d route points split into %d sections\n", nuniq, ZONE_SECTIONS);
+		CONS_Printf("Zones: on, %d objects, %d route points split into %d sections\n", nobjs, nuniq, zone_sections);
 }
 
 // Called once per tic before thinkers run.
@@ -559,12 +578,12 @@ static void ZoneUpdate(void)
 	if (cv_zonedebug.value && zone_announce && leveltime == zone_announce)
 	{
 		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
-			zone_player + 1, ZONE_SECTIONS, zone_hard_last);
+			zone_player + 1, zone_sections, zone_hard_last);
 		zone_announce = 0;
 	}
 	if (leveltime == 3*TICRATE && cv_zonedebug.value)
 		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
-			zone_player + 1, ZONE_SECTIONS, zone_hard_last);
+			zone_player + 1, zone_sections, zone_hard_last);
 }
 
 static boolean ZoneNearViewer(mobj_t *mo, INT64 r)
@@ -723,9 +742,9 @@ void P_DormantReport(FILE *out)
 		(unsigned long long)dormant_checks, (unsigned long long)dormant_skips,
 		(unsigned long long)dormant_wakes, (unsigned long long)dormant_refreshes,
 		(unsigned long long)dormant_clips);
-	fprintf(out, "Zones|map=MAP%02d|switch=%s|built=%u|active=%u|routepoints=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
+	fprintf(out, "Zones|map=MAP%02d|switch=%s|built=%u|active=%u|routepoints=%d|sections=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
 		gamemap, cv_zones.value ? "on" : "off", (unsigned)zone_built,
-		(unsigned)(cv_zones.value && zone_ok), zone_npts, zone_player + 1,
+		(unsigned)(cv_zones.value && zone_ok), zone_npts, zone_ok ? zone_sections : 0, zone_player + 1,
 		zone_tics ? (double)zone_hard_total / (double)zone_tics : 0.0, cv_zoneradius.value);
 	fflush(out);
 }

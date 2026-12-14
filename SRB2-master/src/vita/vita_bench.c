@@ -44,6 +44,7 @@ typedef enum
 typedef struct
 {
 	INT16 map;
+	INT16 starpost; // 0 = level start; N = teleport to star post N first
 	char demo[128];
 } benchitem_t;
 
@@ -61,6 +62,7 @@ static UINT64 stabilitystart;
 static benchstate_t state = BS_OFF;
 static UINT64 statestart, benchstart;
 static angle_t startangle;
+static tic_t bench_movedtic;
 static FILE *out;
 
 static char *Bench_Trim(char *s)
@@ -117,7 +119,15 @@ static void Bench_ParseLine(char *line)
 
 		if (map > 0 && map <= NUMMAPS)
 		{
+			char *sp = strstr(s, " ");
 			items[numitems].map = map;
+			items[numitems].starpost = 0;
+			if (sp)
+			{
+				sp = Bench_Trim(sp);
+				if (!strnicmp(sp, "starpost ", 9))
+					items[numitems].starpost = (INT16)atoi(sp + 9);
+			}
 			items[numitems++].demo[0] = '\0';
 		}
 	}
@@ -227,6 +237,8 @@ static const char *Bench_Label(void)
 {
 	const benchitem_t *it = &items[itemidx];
 
+	if (it->map && it->starpost)
+		return va("Bench %s starpost %d", G_BuildMapName(it->map), it->starpost);
 	return it->map ? va("Bench %s", G_BuildMapName(it->map)) : va("Bench demo %s", it->demo);
 }
 
@@ -263,6 +275,29 @@ static void Bench_NextItem(void)
 		COM_BufAddText(va("playdemo \"%s\"\n", it->demo));
 	state = BS_LOADING;
 	statestart = VITA_FrameClock();
+	bench_movedtic = 0;
+}
+
+// Move the player to star post N (its number as the game counts it).
+// Returns false if the level has no such star post.
+static boolean Bench_MoveToStarpost(player_t *player, INT32 num)
+{
+	thinker_t *th;
+	for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
+	{
+		mobj_t *mo;
+		if (th->function != (actionf_p1)P_MobjThinker)
+			continue;
+		mo = (mobj_t *)th;
+		if (mo->type != MT_STARPOST || mo->health != num)
+			continue;
+		P_SetOrigin(player->mo, mo->x, mo->y, mo->z);
+		player->mo->angle = mo->angle;
+		player->mo->momx = player->mo->momy = player->mo->momz = 0;
+		P_ResetCamera(player, &camera);
+		return true;
+	}
+	return false;
 }
 
 static void Bench_StartSegment(UINT64 now)
@@ -340,6 +375,25 @@ void VITA_BenchFrame(void)
 			{
 				if (gamestate == GS_LEVEL && gamemap == items[itemidx].map && leveltime > 0 && player->mo)
 				{
+					if (items[itemidx].starpost)
+					{
+						if (!bench_movedtic)
+						{
+							if (leveltime < TICRATE)
+								break; // let the level settle first
+							if (!Bench_MoveToStarpost(player, items[itemidx].starpost))
+							{
+								if (out)
+									fprintf(out, "%s: no such star post, skipped\n", Bench_Label());
+								Bench_NextItem();
+								break;
+							}
+							bench_movedtic = leveltime;
+							break;
+						}
+						if (leveltime < bench_movedtic + 2*TICRATE)
+							break; // let sections and sleeping objects catch up
+					}
 					startangle = player->mo->angle;
 					Bench_StartSegment(now);
 					break;
