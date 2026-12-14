@@ -392,6 +392,24 @@ static void Bench_EndSegment(void)
 			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0,
 			s->precips / f, s->precip_us / f / 1000.0,
 			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0);
+		{
+			// Which forced render-thread waits cost the most (vita_rthread.c line numbers)
+			INT32 k, j;
+			fprintf(out, "RenderWaits|%s|during_sprites=%llu (%.1f ms)|by_source:", copy,
+				(unsigned long long)s->rtwait_insprites_n, s->rtwait_insprites_us / 1000.0);
+			for (k = 0; k < 6; k++)
+			{
+				INT32 best = -1;
+				for (j = 0; j < 1024; j++)
+					if (s->rtwait_line_n[j] && (best < 0 || s->rtwait_line_us[j] > s->rtwait_line_us[best]))
+						best = j;
+				if (best < 0)
+					break;
+				fprintf(out, " line%d=%u (%.1f ms)", best, s->rtwait_line_n[best], s->rtwait_line_us[best] / 1000.0);
+				hwr_sprstats.rtwait_line_n[best] = 0;
+			}
+			fprintf(out, "\n");
+		}
 	}
 #ifdef SRB2_PERF_COUNT
 	if (counter)

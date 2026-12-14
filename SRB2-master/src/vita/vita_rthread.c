@@ -321,8 +321,16 @@ static void RT_Release(void)
 			RT_Flush(); \
 			if (hwr_sprstats_on) \
 			{ \
+				UINT64 rtwd = VITA_FrameClock() - rtw0; \
 				hwr_sprstats.rtwait_n++; \
-				hwr_sprstats.rtwait_us += VITA_FrameClock() - rtw0; \
+				hwr_sprstats.rtwait_us += rtwd; \
+				hwr_sprstats.rtwait_line_n[__LINE__ & 1023]++; \
+				hwr_sprstats.rtwait_line_us[__LINE__ & 1023] += rtwd; \
+				if (hwr_in_sprites) \
+				{ \
+					hwr_sprstats.rtwait_insprites_n++; \
+					hwr_sprstats.rtwait_insprites_us += rtwd; \
+				} \
 			} \
 		} \
 		call; \

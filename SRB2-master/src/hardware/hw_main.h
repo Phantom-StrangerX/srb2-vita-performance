@@ -25,12 +25,15 @@
 typedef struct
 {
 	UINT64 frames, sprites, shadows, splits, plains, precips, others;
-	UINT64 precip_us, other_us, rtwait_n, rtwait_us;
+	UINT64 precip_us, other_us, rtwait_n, rtwait_us, rtwait_insprites_n, rtwait_insprites_us;
+	UINT32 rtwait_line_n[1024];
+	UINT64 rtwait_line_us[1024];
 	UINT64 total_us, shadow_us, shadowz_us, split_us, plain_us, mapped_us, poly_us, linkfinish_us;
 } hwr_sprstats_t;
 #ifdef __vita__
 extern boolean hwr_sprstats_on;
 extern hwr_sprstats_t hwr_sprstats;
+extern boolean hwr_in_sprites;
 #endif
 
 // Startup & Shutdown the hardware mode renderer

@@ -3743,6 +3743,7 @@ static UINT32 gl_visspritebase;
 // Sprite drawing breakdown for the benchmark ("spritestats"). Clock reads
 // cost about 0.7 us, so this only runs when the benchmark asks for it.
 boolean hwr_sprstats_on;
+boolean hwr_in_sprites;
 hwr_sprstats_t hwr_sprstats;
 #define SPRT_NOW() (hwr_sprstats_on ? VITA_FrameClock() : 0)
 #define SPRT_ADD(field, t0) do { if (hwr_sprstats_on) hwr_sprstats.field += VITA_FrameClock() - (t0); } while (0)
@@ -5382,6 +5383,9 @@ static void HWR_DrawSprites(void)
 	UINT32 i;
 	boolean skipshadow = false; // skip shadow if it was drawn already for a linkdraw sprite encountered earlier in the list
 	UINT64 tall = SPRT_NOW();
+#ifdef __vita__
+	hwr_in_sprites = true;
+#endif
 	HWD.pfnSetSpecialState(HWD_SET_MODEL_LIGHTING, cv_glmodellighting.value);
 #ifdef __vita__
 	if (hwr_sprstats_on)
@@ -5474,6 +5478,9 @@ static void HWR_DrawSprites(void)
 		SPRT_ADD(linkfinish_us, tl);
 	}
 	SPRT_ADD(total_us, tall);
+#ifdef __vita__
+	hwr_in_sprites = false;
+#endif
 	// Work around a r_opengl.c bug with PF_Invisible by making this SetBlend call
 	// where PF_Invisible is off and PF_Masked is on.
 	// (Other states probably don't matter. Here I left them same as in LinkDrawHackFinish)
