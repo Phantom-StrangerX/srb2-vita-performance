@@ -309,10 +309,14 @@ static boolean Bench_MoveToStarpost(player_t *player, INT32 num)
 		mo = (mobj_t *)th;
 		if (mo->type != MT_STARPOST || mo->health != num)
 			continue;
+		// Collision checks must run inside P_MapStart/P_MapEnd, like a game
+		// tic, or the next tic stops with "P_MapStart: tmthing set!".
+		P_MapStart();
 		P_SetOrigin(player->mo, mo->x, mo->y, mo->z);
 		player->mo->angle = mo->angle;
 		player->mo->momx = player->mo->momy = player->mo->momz = 0;
 		P_ResetCamera(player, &camera);
+		P_MapEnd();
 		return true;
 	}
 	return false;
