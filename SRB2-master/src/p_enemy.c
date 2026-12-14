@@ -727,6 +727,9 @@ void A_Look(void *data)
 	if (LUA_CallAction(A_LOOK, actor))
 		return;
 
+	if (actor->type == MT_EGGGUARD && !P_GuardLookNow(actor))
+		return;
+
 	if (!P_LookForPlayers(actor, locvar1 & 65535, false , FixedMul((locvar1 >> 16)*FRACUNIT, actor->scale)))
 		return;
 

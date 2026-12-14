@@ -10284,7 +10284,16 @@ void P_MobjThinker(mobj_t *mobj)
 	I_Assert(mobj != NULL);
 	I_Assert(!P_MobjWasRemoved(mobj));
 
-	if (mobj->momx || mobj->momy || (mobj->flags2 & MF2_SKULLFLY))
+	if (P_FlameFar(mobj))
+	{
+		// Far from every player: fly straight, no collision checks.
+		P_UnsetThingPosition(mobj);
+		mobj->x += mobj->momx;
+		mobj->y += mobj->momy;
+		mobj->z += mobj->momz;
+		P_SetThingPosition(mobj);
+	}
+	else if (mobj->momx || mobj->momy || (mobj->flags2 & MF2_SKULLFLY))
 	{
 		VPROF_ENTER(VPROF_XY);
 		P_XYMovement(mobj);
@@ -10294,8 +10303,9 @@ void P_MobjThinker(mobj_t *mobj)
 
 	// always do the gravity bit now, that's simpler
 	VPROF_ENTER(VPROF_Z);
-	if (mobj->type == MT_BIGMINE && P_MineFar(mobj))
-		; // idle, unmoving and far from every player: only the bob matters
+	if ((mobj->type == MT_FLAMEJETFLAMEB && P_FlameFar(mobj))
+		|| (mobj->type == MT_BIGMINE && P_MineFar(mobj)))
+		; // handled above / idle, unmoving and far from every player
 	// BUT CheckPosition only if wasn't done before.
 	else if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
 		|| ((mobj->eflags & MFE_VERTICALFLIP) && mobj->z + mobj->height != mobj->ceilingz)
@@ -10304,9 +10314,12 @@ void P_MobjThinker(mobj_t *mobj)
 	{
 		if (!P_ZMovement(mobj))
 			return; // mobj was removed
-		PC_CHECK(mobj, mobj->x, mobj->y, PC_MOBJ_Z); // Need this to pick up objects!
-		if (P_MobjWasRemoved(mobj))
-			return;
+		if (!P_DecorSkipCheck(mobj))
+		{
+			PC_CHECK(mobj, mobj->x, mobj->y, PC_MOBJ_Z); // Need this to pick up objects!
+			if (P_MobjWasRemoved(mobj))
+				return;
+		}
 	}
 	else
 	{
@@ -10532,13 +10545,16 @@ void P_SceneryThinker(mobj_t *mobj)
 	{
 		if (!P_SceneryZMovement(mobj))
 			return; // mobj was removed
-		PC_CHECK(mobj, mobj->x, mobj->y, PC_SCENERY_Z); // Need this to pick up objects!
-		if (P_MobjWasRemoved(mobj))
-			return;
-		mobj->floorz = tmfloorz;
-		mobj->ceilingz = tmceilingz;
-		mobj->floorrover = tmfloorrover;
-		mobj->ceilingrover = tmceilingrover;
+		if (!P_DecorSkipCheck(mobj))
+		{
+			PC_CHECK(mobj, mobj->x, mobj->y, PC_SCENERY_Z); // Need this to pick up objects!
+			if (P_MobjWasRemoved(mobj))
+				return;
+			mobj->floorz = tmfloorz;
+			mobj->ceilingz = tmceilingz;
+			mobj->floorrover = tmfloorrover;
+			mobj->ceilingrover = tmceilingrover;
+		}
 	}
 	else
 	{

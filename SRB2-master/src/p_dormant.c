@@ -161,9 +161,65 @@ boolean P_CrushclawLookNow(mobj_t *crab)
 	return ((leveltime + ((size_t)crab >> 6)) & 3) == 0;
 }
 
+// Group A (on): flag segments, monitor sparkles and invisible minecart-track
+// markers can't touch anything and ignore floor height, yet run a collision
+// check every tic whose only result is a floorz/ceilingz they never use.
+static consvar_t cv_decorskip = CVAR_INIT("vitadecorskip", "On",
+	CV_SAVE, CV_OnOff, NULL);
+
+boolean P_DecorSkipCheck(mobj_t *mo)
+{
+	if (!cv_decorskip.value || DormantBlocked())
+		return false;
+	switch (mo->type)
+	{
+		case MT_WAVINGFLAGSEG1:
+		case MT_WAVINGFLAGSEG2:
+		case MT_BOXSPARKLE:
+		case MT_TUBEWAYPOINT:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Group B (off by default): Egg Guards look for players every 4th tic.
+static consvar_t cv_guardthrottle = CVAR_INIT("vitaguardthrottle", "Off",
+	CV_SAVE, CV_OnOff, NULL);
+
+boolean P_GuardLookNow(mobj_t *mo)
+{
+	if (!cv_guardthrottle.value || DormantBlocked())
+		return true;
+	return ((leveltime + ((size_t)mo >> 6)) & 3) == 0;
+}
+
+// Group B (off by default): flame jet fire far from every player just flies
+// in a straight line without collision checks.
+static consvar_t cv_flamefar = CVAR_INIT("vitaflamefar", "Off",
+	CV_SAVE, CV_OnOff, NULL);
+
+boolean P_FlameFar(mobj_t *mo)
+{
+	if (!cv_flamefar.value || DormantBlocked() || mo->type != MT_FLAMEJETFLAMEB)
+		return false;
+	return NoPlayerNear(mo, 2048*FRACUNIT);
+}
+
 boolean P_SectorSkipActive(void)
 {
 	return cv_sectorskip.value && !DormantBlocked();
+}
+
+// Group B (off by default): TNT barrels are pushable, so they never sleep and
+// run pushable physics every tic. Let idle ones far from players sleep; a
+// touch, damage or a moving sector wakes them.
+static consvar_t cv_barrelsleep = CVAR_INIT("vitabarrelsleep", "Off",
+	CV_SAVE, CV_OnOff, NULL);
+
+static boolean DormantBarrelOK(mobj_t *mo)
+{
+	return cv_barrelsleep.value && mo->type == MT_TNTBARREL;
 }
 
 static boolean DormantStaticSolid(mobj_t *mo)
@@ -222,6 +278,10 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_spikeride);
 	CV_RegisterVar(&cv_thinout);
 	CV_RegisterVar(&cv_aithrottle);
+	CV_RegisterVar(&cv_barrelsleep);
+	CV_RegisterVar(&cv_decorskip);
+	CV_RegisterVar(&cv_guardthrottle);
+	CV_RegisterVar(&cv_flamefar);
 }
 void P_DormantResetStats(void)
 {
@@ -263,9 +323,11 @@ static boolean DormantEligible(mobj_t *mo)
 		|| mo->momx || mo->momy || mo->momz || mo->scale != mo->destscale
 		|| mo->type >= MT_FIRSTFREESLOT || mo->dormant_touch == leveltime
 		|| (mo->dormant_flags & DORMANT_WAKE)
-		|| (mo->flags & (MF_ENEMY|MF_BOSS|MF_MISSILE|MF_PUSHABLE|MF_SPRING))
-		|| ((mo->flags & MF_SOLID) && !DormantStaticSolid(mo))
-		|| (mo->info->flags & MF_PUSHABLE) || LUA_DormantHook(mo->type)) return false;
+		|| (mo->flags & (MF_ENEMY|MF_BOSS|MF_MISSILE|MF_SPRING))
+		|| ((mo->flags & MF_PUSHABLE) && !DormantBarrelOK(mo))
+		|| ((mo->flags & MF_SOLID) && !DormantStaticSolid(mo) && !DormantBarrelOK(mo))
+		|| ((mo->info->flags & MF_PUSHABLE) && !DormantBarrelOK(mo))
+		|| LUA_DormantHook(mo->type)) return false;
 	refs[0] = mo->target; refs[1] = mo->tracer; refs[2] = mo->hnext;
 	refs[3] = mo->hprev; refs[4] = mo->dontdrawforviewmobj;
 	for (i = 0; i < 5; ++i)
@@ -304,7 +366,8 @@ boolean P_DormantSkip(mobj_t *mo)
 }
 boolean P_DormantClip(mobj_t *mo)
 {
-	if (p_dormant_active && (mo->dormant_flags & DORMANT_ASLEEP) && DormantEligible(mo))
+	if (p_dormant_active && !(mo->flags & MF_PUSHABLE)
+		&& (mo->dormant_flags & DORMANT_ASLEEP) && DormantEligible(mo))
 	{
 		mo->dormant_flags |= DORMANT_DIRTY;
 		dormant_clips++;
