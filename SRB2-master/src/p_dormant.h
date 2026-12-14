@@ -21,6 +21,7 @@ boolean P_DormantSkip(mobj_t *);
 boolean P_DormantClip(mobj_t *);
 boolean P_ZoneTouchWakes(mobj_t *toucher);
 boolean P_SectorSkipActive(void);
+boolean P_ModelQueueOn(void);
 boolean P_MineFastActive(void);
 boolean P_MineFar(mobj_t *mo);
 boolean P_SpikeRide(mobj_t *mo);

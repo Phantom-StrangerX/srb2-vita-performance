@@ -259,6 +259,13 @@ static void RT_Replay(rtbuf_t *b)
 			case RT_BATCHES:
 				RT_DrawBatches(b, c);
 				break;
+			case RT_DRAWMODEL:
+			{
+				rtmodelargs_t *a = RT_Ptr(b, c->u.data);
+				rtreal.pfnDrawModel(a->model, a->frame, a->duration, a->tics, a->nextframe, &a->pos,
+					a->hscale, a->vscale, a->flipped, a->hflipped, &a->surf);
+				break;
+			}
 			case RT_PRESENT:
 				OglSdlFinishUpdate(c->u.value);
 				break;
@@ -312,6 +319,7 @@ static void RT_Release(void)
 }
 
 #include "../hardware/hw_main.h"
+#include "../p_dormant.h"
 #define RT_DIRECT(call) \
 	do { \
 		boolean wasactive = rtactive; \
@@ -712,8 +720,38 @@ static void RT_ClearMipMapCache(void)
 	RT_DIRECT(rtreal.pfnClearMipMapCache());
 }
 
+// Arguments of a queued model draw. The model data itself only changes when
+// a model is loaded (that path still syncs), so the render thread can draw
+// it later from these copies instead of the game waiting for it every time.
+typedef struct
+{
+	model_t *model;
+	INT32 frame, nextframe;
+	float duration, tics, hscale, vscale;
+	UINT8 flipped, hflipped;
+	FTransform pos;
+	FSurfaceInfo surf;
+} rtmodelargs_t;
+
 static void RT_DrawModel(model_t *model, INT32 frame, float duration, float tics, INT32 nextframe, FTransform *pos, float hscale, float vscale, UINT8 flipped, UINT8 hflipped, FSurfaceInfo *surf)
 {
+	if (rtactive && P_ModelQueueOn() && pos && surf)
+	{
+		rtmodelargs_t a;
+		a.model = model;
+		a.frame = frame;
+		a.nextframe = nextframe;
+		a.duration = duration;
+		a.tics = tics;
+		a.hscale = hscale;
+		a.vscale = vscale;
+		a.flipped = flipped;
+		a.hflipped = hflipped;
+		a.pos = *pos;
+		a.surf = *surf;
+		RT_Cmd(RT_DRAWMODEL)->u.data = RT_Copy(&a, sizeof a);
+		return;
+	}
 	RT_DIRECT(rtreal.pfnDrawModel(model, frame, duration, tics, nextframe, pos, hscale, vscale, flipped, hflipped, surf));
 }
 

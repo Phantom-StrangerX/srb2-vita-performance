@@ -218,6 +218,14 @@ boolean P_FlameFar(mobj_t *mo)
 	return NoPlayerNear(mo, 2048*FRACUNIT);
 }
 
+// 3D models: queue their drawing on the render thread instead of making the
+// game wait for it (no visual change). Off = old behaviour.
+static consvar_t cv_modelqueue = CVAR_INIT("vitamodelqueue", "On", CV_SAVE, CV_OnOff, NULL);
+boolean P_ModelQueueOn(void)
+{
+	return cv_modelqueue.value != 0;
+}
+
 boolean P_SectorSkipActive(void)
 {
 	return cv_sectorskip.value && !DormantBlocked();
@@ -308,6 +316,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_guardthrottle);
 	CV_RegisterVar(&cv_flamefar);
 	CV_RegisterVar(&cv_zones);
+	CV_RegisterVar(&cv_modelqueue);
 	CV_RegisterVar(&cv_zoneradius);
 	CV_RegisterVar(&cv_zonedebug);
 	CV_RegisterVar(&cv_zonesections);
