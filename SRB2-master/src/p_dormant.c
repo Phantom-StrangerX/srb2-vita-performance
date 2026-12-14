@@ -275,8 +275,15 @@ void P_DormantUpdate(void)
 		&& gamestate == GS_LEVEL && !levelloading;
 }
 static void ZoneUpdate(void);
+void (*P_TicHook)(void) = NULL;
 void P_DormantTic(void)
 {
+	if (P_TicHook)
+	{
+		void (*hook)(void) = P_TicHook;
+		P_TicHook = NULL;
+		hook();
+	}
 	P_DormantUpdate();
 	ZoneUpdate();
 }

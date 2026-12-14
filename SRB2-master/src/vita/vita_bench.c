@@ -279,11 +279,29 @@ static void Bench_NextItem(void)
 	state = BS_LOADING;
 	statestart = VITA_FrameClock();
 	bench_movedtic = 0;
+	bench_moveresult = 0;
+	P_TicHook = NULL;
 	// The map command runs later: don't mistake the level still loaded (which
 	// may be the same map) for the new one.
 	bench_waitreload = (gamestate == GS_LEVEL);
 	bench_oldtic = leveltime;
 	bench_oldmap = gamemap;
+}
+
+static INT32 bench_moveresult; // 0 pending, 1 moved, -1 no such star post
+static void Bench_Log(const char *msg);
+static boolean Bench_MoveToStarpost(player_t *player, INT32 num);
+
+// Runs inside a game tic (collision checks are only allowed there).
+static void Bench_MoveHook(void)
+{
+	player_t *player = &players[consoleplayer];
+	if (!player->mo || P_MobjWasRemoved(player->mo))
+	{
+		bench_moveresult = -1;
+		return;
+	}
+	bench_moveresult = Bench_MoveToStarpost(player, items[itemidx].starpost) ? 1 : -1;
 }
 
 static void Bench_Log(const char *msg)
@@ -309,14 +327,10 @@ static boolean Bench_MoveToStarpost(player_t *player, INT32 num)
 		mo = (mobj_t *)th;
 		if (mo->type != MT_STARPOST || mo->health != num)
 			continue;
-		// Collision checks must run inside P_MapStart/P_MapEnd, like a game
-		// tic, or the next tic stops with "P_MapStart: tmthing set!".
-		P_MapStart();
 		P_SetOrigin(player->mo, mo->x, mo->y, mo->z);
 		player->mo->angle = mo->angle;
 		player->mo->momx = player->mo->momy = player->mo->momz = 0;
 		P_ResetCamera(player, &camera);
-		P_MapEnd();
 		return true;
 	}
 	return false;
@@ -409,8 +423,16 @@ void VITA_BenchFrame(void)
 						{
 							if (leveltime < TICRATE)
 								break; // let the level settle first
-							Bench_Log("moving to star post");
-							if (!Bench_MoveToStarpost(player, items[itemidx].starpost))
+							if (!P_TicHook && bench_moveresult == 0)
+							{
+								Bench_Log("moving to star post");
+								bench_moveresult = 2; // requested
+								P_TicHook = Bench_MoveHook;
+								break;
+							}
+							if (bench_moveresult == 2)
+								break; // waiting for the next tic
+							if (bench_moveresult < 0)
 							{
 								Bench_Log("no such star post, skipped");
 								Bench_NextItem();
