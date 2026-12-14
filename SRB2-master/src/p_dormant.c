@@ -13,6 +13,17 @@
 #include "p_setup.h"
 #include "p_dormant.h"
 #include "console.h"
+#include "r_main.h"
+#include "r_state.h"
+#include <math.h>
+
+// Zone state (defined with the zone code below).
+static consvar_t cv_zones, cv_zoneradius, cv_zonedebug;
+static boolean zone_built, zone_ok, zone_on;
+static INT32 zone_npts, zone_player;
+static tic_t zone_announce;
+static UINT32 zone_hard_now, zone_hard_last;
+static UINT64 zone_hard_total, zone_tics;
 
 #define DORMANT_ASLEEP 1u
 #define DORMANT_DIRTY 2u
@@ -262,6 +273,12 @@ void P_DormantUpdate(void)
 	p_dormant_active = !blocked && dormant_requested && cv_dormant.value
 		&& gamestate == GS_LEVEL && !levelloading;
 }
+static void ZoneUpdate(void);
+void P_DormantTic(void)
+{
+	P_DormantUpdate();
+	ZoneUpdate();
+}
 static void DormantChanged(void)
 {
 	dormant_requested = cv_dormant.value != 0;
@@ -282,14 +299,23 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_decorskip);
 	CV_RegisterVar(&cv_guardthrottle);
 	CV_RegisterVar(&cv_flamefar);
+	CV_RegisterVar(&cv_zones);
+	CV_RegisterVar(&cv_zoneradius);
+	CV_RegisterVar(&cv_zonedebug);
 }
 void P_DormantResetStats(void)
 {
 	dormant_checks = dormant_skips = dormant_wakes = dormant_refreshes = dormant_clips = 0;
+	zone_hard_total = zone_tics = 0;
 }
 void P_DormantReset(void)
 {
 	p_dormant_active = p_dormant_used = false;
+	zone_built = zone_ok = zone_on = false;
+	zone_npts = 0;
+	zone_player = -1;
+	zone_announce = 0;
+	zone_hard_now = zone_hard_last = 0;
 	P_DormantResetStats();
 }
 void P_DormantTouch(mobj_t *mo)
@@ -342,8 +368,321 @@ static boolean DormantEligible(mobj_t *mo)
 		&& llabs((INT64)mo->y - camera2.y) <= reach) return false;
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Level sections ("zones"), off by default (vitazones).
+//
+// Each level is split into three sections along its route: the player start
+// and the star posts, in star post order. Every object belongs to the section
+// of the route point nearest to it. Only the player's section runs; objects in
+// the other two go into hard sleep (no thinking at all), with these overrides,
+// highest priority first:
+//   1. Safety: players, bosses, missiles, dying things, things on a timer,
+//      enemies chasing a player, non-enemies that are moving, anything a
+//      touch or a hit just woke, Lua-hooked and custom objects, and anything
+//      attached to a player, a boss or something in the live region.
+//   2. The sphere: anything within vitazoneradius (true 3D distance) of the
+//      player, the camera or an away-view camera. It wakes at the radius and
+//      only sleeps again 512 units further out, and stays awake at least 3 s.
+//   3. The section rule above.
+// Levels with fewer than three route points, NiGHTS and special stages are
+// left alone. Single player only, like everything else here.
+// ---------------------------------------------------------------------------
+#define ZONE_HARD 1u
+#define ZONE_MAXPOINTS 64
+#define ZONE_SECTIONS 3
+#define ZONE_HYST 512
+#define ZONE_MINAWAKE (3*TICRATE)
+
+static consvar_t cv_zones = CVAR_INIT("vitazones", "Off", CV_SAVE, CV_OnOff, NULL);
+static CV_PossibleValue_t zone_radius_cons[] = {{1024, "MIN"}, {16384, "MAX"}, {0, NULL}};
+static consvar_t cv_zoneradius = CVAR_INIT("vitazoneradius", "3072", CV_SAVE, zone_radius_cons, NULL);
+static consvar_t cv_zonedebug = CVAR_INIT("vitazonedebug", "On", CV_SAVE, CV_OnOff, NULL);
+
+static struct { fixed_t x, y, z; UINT8 section; } zone_pts[ZONE_MAXPOINTS];
+static boolean zone_built, zone_ok, zone_on;
+static tic_t zone_announce;
+static UINT32 zone_hard_now, zone_hard_last;
+static UINT64 zone_hard_total, zone_tics;
+
+static INT64 ZoneDist2(fixed_t ax, fixed_t ay, fixed_t az, fixed_t bx, fixed_t by, fixed_t bz)
+{
+	INT64 dx = ((INT64)ax - bx) >> FRACBITS;
+	INT64 dy = ((INT64)ay - by) >> FRACBITS;
+	INT64 dz = ((INT64)az - bz) >> FRACBITS;
+	return dx*dx + dy*dy + dz*dz;
+}
+
+static INT32 ZoneNearestPoint(fixed_t x, fixed_t y, fixed_t z, INT32 section, INT64 *dist2)
+{
+	INT32 i, best = -1;
+	INT64 bd = 0;
+	for (i = 0; i < zone_npts; ++i)
+	{
+		INT64 d;
+		if (section >= 0 && zone_pts[i].section != section)
+			continue;
+		d = ZoneDist2(x, y, z, zone_pts[i].x, zone_pts[i].y, zone_pts[i].z);
+		if (best < 0 || d < bd)
+		{
+			best = i;
+			bd = d;
+		}
+	}
+	if (dist2) *dist2 = bd;
+	return best;
+}
+
+static INT32 ZoneSectionOf(mobj_t *mo)
+{
+	INT32 p = ZoneNearestPoint(mo->x, mo->y, mo->z + mo->height/2, -1, NULL);
+	return p < 0 ? -1 : zone_pts[p].section;
+}
+
+static int ZoneOrderCmp(const void *a, const void *b)
+{
+	return (*(const INT32 *)a > *(const INT32 *)b) - (*(const INT32 *)a < *(const INT32 *)b);
+}
+
+static void ZoneBuild(void)
+{
+	thinker_t *th;
+	INT32 orders[ZONE_MAXPOINTS], uniq[ZONE_MAXPOINTS];
+	INT32 i, j, nuniq = 0;
+
+	zone_built = true;
+	zone_ok = false;
+	zone_npts = 0;
+	zone_player = -1;
+
+	if ((maptol & TOL_NIGHTS) || G_IsSpecialStage(gamemap))
+	{
+		if (cv_zonedebug.value)
+			CONS_Printf("Zones: off for this level (NiGHTS / special stage)\n");
+		return;
+	}
+
+	if (playerstarts[0])
+	{
+		fixed_t x = playerstarts[0]->x << FRACBITS, y = playerstarts[0]->y << FRACBITS;
+		zone_pts[0].x = x;
+		zone_pts[0].y = y;
+		zone_pts[0].z = R_PointInSubsector(x, y)->sector->floorheight + (playerstarts[0]->z << FRACBITS);
+		orders[0] = 0;
+		zone_npts = 1;
+	}
+
+	for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
+	{
+		mobj_t *mo;
+		if (th->function != (actionf_p1)P_MobjThinker)
+			continue;
+		mo = (mobj_t *)th;
+		if (mo->type != MT_STARPOST || P_MobjWasRemoved(mo) || zone_npts >= ZONE_MAXPOINTS)
+			continue;
+		zone_pts[zone_npts].x = mo->x;
+		zone_pts[zone_npts].y = mo->y;
+		zone_pts[zone_npts].z = mo->z;
+		orders[zone_npts] = mo->health; // star post number + 1; the start is 0
+		zone_npts++;
+	}
+
+	for (i = 0; i < zone_npts; ++i)
+		uniq[i] = orders[i];
+	qsort(uniq, zone_npts, sizeof (INT32), ZoneOrderCmp);
+	for (i = 0; i < zone_npts; ++i)
+		if (!nuniq || uniq[nuniq-1] != uniq[i])
+			uniq[nuniq++] = uniq[i];
+
+	if (nuniq < ZONE_SECTIONS)
+	{
+		if (cv_zonedebug.value)
+			CONS_Printf("Zones: off for this level (only %d route points)\n", nuniq);
+		zone_npts = 0;
+		return;
+	}
+
+	for (i = 0; i < zone_npts; ++i)
+	{
+		for (j = 0; j < nuniq && uniq[j] != orders[i]; ++j)
+			;
+		zone_pts[i].section = (UINT8)((j * ZONE_SECTIONS) / nuniq);
+	}
+	zone_ok = true;
+	if (cv_zonedebug.value)
+		CONS_Printf("Zones: on, %d route points split into %d sections\n", nuniq, ZONE_SECTIONS);
+}
+
+// Called once per tic before thinkers run.
+static void ZoneUpdate(void)
+{
+	mobj_t *pmo;
+	INT64 dbest, dcur;
+	INT32 best;
+
+	zone_hard_last = zone_hard_now;
+	zone_hard_now = 0;
+	zone_on = false;
+
+	if (!cv_zones.value || !p_dormant_active || DormantBlocked() || splitscreen)
+		return;
+	if (!zone_built)
+		ZoneBuild();
+	if (!zone_ok)
+		return;
+
+	pmo = players[consoleplayer].mo;
+	if (!playeringame[consoleplayer] || !pmo || P_MobjWasRemoved(pmo))
+		return;
+
+	best = ZoneNearestPoint(pmo->x, pmo->y, pmo->z, -1, &dbest);
+	if (best < 0)
+		return;
+	if (zone_player < 0)
+		zone_player = zone_pts[best].section;
+	else if (zone_pts[best].section != zone_player)
+	{
+		// Don't flip back and forth on a boundary: the new section's point has
+		// to be clearly nearer than the current section's nearest point.
+		ZoneNearestPoint(pmo->x, pmo->y, pmo->z, zone_player, &dcur);
+		if (sqrt((double)dcur) > sqrt((double)dbest) + ZONE_HYST)
+		{
+			zone_player = zone_pts[best].section;
+			zone_announce = leveltime + 2*TICRATE;
+		}
+	}
+
+	zone_on = true;
+	zone_tics++;
+	zone_hard_total += zone_hard_last;
+
+	if (cv_zonedebug.value && zone_announce && leveltime == zone_announce)
+	{
+		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
+			zone_player + 1, ZONE_SECTIONS, zone_hard_last);
+		zone_announce = 0;
+	}
+	if (leveltime == 3*TICRATE && cv_zonedebug.value)
+		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
+			zone_player + 1, ZONE_SECTIONS, zone_hard_last);
+}
+
+static boolean ZoneNearViewer(mobj_t *mo, INT64 r)
+{
+	INT32 i;
+	fixed_t cz = mo->z + mo->height/2;
+	INT64 r2 = r*r;
+	for (i = 0; i < MAXPLAYERS; ++i)
+	{
+		mobj_t *v;
+		if (!playeringame[i])
+			continue;
+		v = players[i].mo;
+		if (v && !P_MobjWasRemoved(v) && ZoneDist2(mo->x, mo->y, cz, v->x, v->y, v->z) <= r2)
+			return true;
+		v = players[i].awayviewmobj;
+		if (players[i].awayviewtics && v && !P_MobjWasRemoved(v)
+			&& ZoneDist2(mo->x, mo->y, cz, v->x, v->y, v->z) <= r2)
+			return true;
+	}
+	if (camera.chase && ZoneDist2(mo->x, mo->y, cz, camera.x, camera.y, camera.z) <= r2)
+		return true;
+	return false;
+}
+
+// Would this object be live by position alone (in the sphere or the
+// player's section)? Used for attachments, without recursing.
+static boolean ZoneLiveByPosition(mobj_t *mo)
+{
+	return ZoneNearViewer(mo, cv_zoneradius.value + ZONE_HYST)
+		|| ZoneSectionOf(mo) == zone_player;
+}
+
+static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
+{
+	mobj_t *refs[4];
+	INT32 i;
+
+	// 1. Safety rules
+	if (mo->player || mo->type >= MT_FIRSTFREESLOT || mo->thinker.removing
+		|| mo->health <= 0 || mo->fuse
+		|| (mo->flags & (MF_BOSS|MF_MISSILE)) || LUA_DormantHook(mo->type))
+		return false;
+	if (mo->zone_wake && leveltime - mo->zone_wake < ZONE_MINAWAKE)
+		return false;
+	if (mo->flags & MF_ENEMY)
+	{
+		if (mo->target && !P_MobjWasRemoved(mo->target) && mo->target->player)
+			return false; // chasing someone
+	}
+	else if (mo->momx || mo->momy || mo->momz)
+		return false; // thrown, pushed, carried, falling
+	refs[0] = mo->target; refs[1] = mo->tracer; refs[2] = mo->hnext; refs[3] = mo->hprev;
+	for (i = 0; i < 4; ++i)
+	{
+		mobj_t *r = refs[i];
+		if (!r || P_MobjWasRemoved(r))
+			continue;
+		if (r->player || (r->flags & MF_BOSS) || ZoneLiveByPosition(r))
+			return false;
+	}
+
+	// 2. The sphere (wake at the radius, sleep only past radius + 512)
+	if (ZoneNearViewer(mo, cv_zoneradius.value + (hard ? 0 : ZONE_HYST)))
+		return false;
+
+	// 3. Sections
+	return ZoneSectionOf(mo) != zone_player;
+}
+
+// TRUE: skip this object's thinker this tic.
+static boolean ZoneHardSleep(mobj_t *mo)
+{
+	boolean hard = (mo->zone_flags & ZONE_HARD) != 0;
+
+	if (mo->dormant_flags & DORMANT_WAKE)
+	{
+		// Touched, hit, or pushed by a moving floor while asleep.
+		if (hard)
+		{
+			mo->zone_flags &= ~ZONE_HARD;
+			mo->zone_wake = leveltime;
+		}
+		return false;
+	}
+
+	// Re-decide every 8 tics per object (staggered); keep the decision between.
+	if (((leveltime + ((size_t)mo >> 6)) & 7) == 0)
+	{
+		boolean sleep = ZoneShouldSleep(mo, hard);
+		if (sleep && !hard)
+			mo->zone_flags |= ZONE_HARD;
+		else if (!sleep && hard)
+		{
+			mo->zone_flags &= ~ZONE_HARD;
+			mo->zone_wake = leveltime;
+		}
+		hard = sleep;
+	}
+	if (hard)
+		zone_hard_now++;
+	return hard;
+}
+
 boolean P_DormantSkip(mobj_t *mo)
 {
+	if (zone_on && ZoneHardSleep(mo))
+	{
+		mo->dormant_flags |= DORMANT_ASLEEP|DORMANT_DIRTY;
+		p_dormant_used = true;
+		return true;
+	}
+	if (mo->zone_flags & ZONE_HARD)
+	{
+		// Zones were switched off or the level changed state: wake normally.
+		mo->zone_flags &= ~ZONE_HARD;
+		mo->zone_wake = leveltime;
+	}
 	if (p_dormant_active) dormant_checks++;
 	if (DormantEligible(mo))
 	{
@@ -384,5 +723,8 @@ void P_DormantReport(FILE *out)
 		(unsigned long long)dormant_checks, (unsigned long long)dormant_skips,
 		(unsigned long long)dormant_wakes, (unsigned long long)dormant_refreshes,
 		(unsigned long long)dormant_clips);
+	fprintf(out, "Zones|map=MAP%02d|active=%u|routepoints=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
+		gamemap, (unsigned)(cv_zones.value && zone_ok), zone_npts, zone_player + 1,
+		zone_tics ? (double)zone_hard_total / (double)zone_tics : 0.0, cv_zoneradius.value);
 	fflush(out);
 }

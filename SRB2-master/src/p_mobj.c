@@ -204,6 +204,8 @@ static boolean P_SetPlayerMobjState(mobj_t *mobj, statenum_t state)
 	statenum_t i; // initial state
 	statenum_t tempstate[NUMSTATES]; // for use with recursion
 
+	if (mobj->zone_flags)
+		P_DormantTouch(mobj); // a level script or another object changed a hard-asleep object
 #ifdef PARANOIA
 	if (player == NULL)
 		I_Error("P_SetPlayerMobjState used for non-player mobj. Use P_SetMobjState instead!\n(Mobj type: %d, State: %d)", mobj->type, state);

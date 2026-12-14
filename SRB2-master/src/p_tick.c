@@ -481,7 +481,7 @@ static inline void P_RunThinkerList(size_t i)
 static inline void P_RunThinkers(void)
 {
 	size_t i;
-	P_DormantUpdate();
+	P_DormantTic();
 	for (i = 0; i < NUM_THINKERLISTS; i++)
 	{
 		if (i == THINK_PRECIP)
