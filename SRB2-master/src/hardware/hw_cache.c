@@ -544,8 +544,8 @@ void HWR_MakePatch (const patch_t *patch, GLPatch_t *grPatch, GLMipmap_t *grMipm
 // =================================================
 
 static size_t gl_numtextures = 0; // Texture count
-static GLMapTexture_t *gl_textures; // For all textures
-static GLMapTexture_t *gl_flats; // For all (texture) flats, as normal flats don't need to be cached
+GLMapTexture_t *gl_textures; // For all textures
+GLMapTexture_t *gl_flats; // For all (texture) flats, as normal flats don't need to be cached
 boolean gl_maptexturesloaded = false;
 
 void HWR_FreeTextureData(patch_t *patch)

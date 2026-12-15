@@ -8007,7 +8007,16 @@ boolean P_LoadLevel(boolean fromnetsave, boolean reloadinggamestate)
 #ifdef HWRENDER
 	// Free GPU textures before freeing patches.
 	if (rendermode == render_opengl && (vid.glstate == VID_GL_LIBRARY_LOADED))
+	{
 		HWR_ClearAllTextures();
+#ifdef __vita__
+		// The main memory copies of wall and floor textures were kept for the
+		// whole session; a few dozen levels of them fill the heap
+		Z_FreeTag(PU_HWRCACHE);
+		Z_FreeTag(PU_HWRCACHE_UNLOCKED);
+		R_FlushTextureCache();
+#endif
+	}
 
 	// Delete light table textures
 	HWR_ClearLightTables();
@@ -8120,6 +8129,10 @@ boolean P_LoadLevel(boolean fromnetsave, boolean reloadinggamestate)
 
 	if (precache || dedicated)
 		R_PrecacheLevel();
+#ifdef __vita__
+	if (!reloadinggamestate)
+		HWR_PreloadLevel();
+#endif
 
 	nextmapoverride = 0;
 	skipstats = 0;

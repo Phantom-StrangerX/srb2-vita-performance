@@ -7,6 +7,7 @@
 /// \file  vita_bench.c
 /// \brief Automatic map tour benchmark for PS Vita, armed by <srb2home>/benchmark.txt
 
+#include <malloc.h>
 #include "../p_dormant.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,7 +201,7 @@ void VITA_BenchInit(void)
 		{
 			static const char *names[] = {"vitadormant", "dormantdist", "vitathinspikes",
 				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar", "vitastaticfar",
-				"vitazones", "vitazoneradius", "vitazonesections", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
+				"vitazones", "vitazoneradius", "vitazonesections", "vitazonelevel", "vitapreload", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
 			size_t n;
 			fprintf(out, "Settings:");
 			for (n = 0; n < sizeof names / sizeof *names; n++)
@@ -380,6 +381,14 @@ static void Bench_EndSegment(void)
 	strlcpy(copy, label, sizeof copy);
 	VITA_FrameSegmentEnd(copy, out);
 	P_DormantReport(out);
+	{
+		struct mallinfo heap = mallinfo();
+		fprintf(out, "Heap|map=%d|used_kb=%lu|arena_kb=%lu\n", (int)gamemap,
+			(unsigned long)heap.uordblks >> 10, (unsigned long)heap.arena >> 10);
+	}
+	fprintf(out, "Preload|map=%d|walls=%u|flats=%u|sprites=%u|models=%u|ms=%u|textures_before_kb=%u|textures_after_kb=%u|graphics_mem_left_kb=%u|stopped_early=%d (%s)\n",
+		(int)gamemap, (unsigned)hwr_preload.walls, (unsigned)hwr_preload.flats, (unsigned)hwr_preload.patches,
+		(unsigned)hwr_preload.models, (unsigned)(hwr_preload.us / 1000), (unsigned)hwr_preload.beforekb, (unsigned)hwr_preload.livekb, (unsigned)hwr_preload.freekb, (int)hwr_preload.cut, hwr_preload.why ? hwr_preload.why : "no");
 	if (spritestats && out)
 	{
 		const hwr_sprstats_t *s = &hwr_sprstats;

@@ -329,7 +329,7 @@ static void DormantChanged(void)
 	dormant_forced = false;
 	P_DormantUpdate();
 }
-static consvar_t cv_fastskip;
+static consvar_t cv_fastskip, cv_zonelevel;
 void P_DormantInit(void)
 {
 	CV_RegisterVar(&cv_fastskip);
@@ -347,6 +347,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_flamefar);
 	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
+	CV_RegisterVar(&cv_zonelevel);
 	CV_RegisterVar(&cv_modelqueue);
 	CV_RegisterVar(&cv_rainbatch);
 	CV_RegisterVar(&cv_zoneradius);
@@ -454,6 +455,28 @@ static consvar_t cv_zonedebug = CVAR_INIT("vitazonedebug", "On", CV_SAVE, CV_OnO
 static CV_PossibleValue_t zone_sections_cons[] = {{0, "MIN"}, {8, "MAX"}, {0, NULL}};
 static consvar_t cv_zonesections = CVAR_INIT("vitazonesections", "0", CV_SAVE, zone_sections_cons, NULL);
 #define ZONE_OBJS_PER_SECTION 800
+// How hard large levels (2000+ objects) are cut:
+//   Normal: a few big sections, everything in the player's section runs
+//   Strong: every star post is its own section, the sphere is 2048, and even
+//           objects in the player's own section sleep past 3072
+//   Max:    same with 1536 and 2048
+// Smaller levels always use Normal.
+static CV_PossibleValue_t zone_level_cons[] = {{0, "Normal"}, {1, "Strong"}, {2, "Max"}, {0, NULL}};
+static consvar_t cv_zonelevel = CVAR_INIT("vitazonelevel", "Strong", CV_SAVE, zone_level_cons, NULL);
+#define ZONE_BIGLEVEL 2000
+static boolean zone_big;
+static INT32 ZoneRadius(void)
+{
+	if (!zone_big || !cv_zonelevel.value)
+		return cv_zoneradius.value;
+	return min(cv_zoneradius.value, cv_zonelevel.value == 2 ? 1536 : 2048);
+}
+static INT32 ZoneReach(void) // inside the player's section; 0 = all of it
+{
+	if (!zone_big || !cv_zonelevel.value)
+		return 0;
+	return cv_zonelevel.value == 2 ? 2048 : 3072;
+}
 
 static struct { fixed_t x, y, z; UINT8 section; } zone_pts[ZONE_MAXPOINTS];
 static boolean zone_built, zone_ok, zone_on;
@@ -557,6 +580,7 @@ static void ZoneBuild(void)
 		if (!nuniq || uniq[nuniq-1] != uniq[i])
 			uniq[nuniq++] = uniq[i];
 
+	zone_big = nobjs >= ZONE_BIGLEVEL;
 	if (nuniq < 3)
 	{
 		if (cv_zonedebug.value)
@@ -572,6 +596,8 @@ static void ZoneBuild(void)
 		want = nobjs / ZONE_OBJS_PER_SECTION;
 		if (want < 3) want = 3;
 		if (want > 6) want = 6;
+		if (zone_big && cv_zonelevel.value)
+			want = nuniq;
 	}
 	zone_sections = min(want, nuniq);
 
@@ -667,8 +693,9 @@ static boolean ZoneNearViewer(mobj_t *mo, INT64 r)
 // player's section)? Used for attachments, without recursing.
 static boolean ZoneLiveByPosition(mobj_t *mo)
 {
-	return ZoneNearViewer(mo, cv_zoneradius.value + ZONE_HYST)
-		|| ZoneSectionOf(mo) == zone_player;
+	if (ZoneNearViewer(mo, ZoneRadius() + ZONE_HYST))
+		return true;
+	return ZoneSectionOf(mo) == zone_player && (!ZoneReach() || ZoneNearViewer(mo, ZoneReach() + ZONE_HYST));
 }
 
 static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
@@ -701,11 +728,13 @@ static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
 	}
 
 	// 2. The sphere (wake at the radius, sleep only past radius + 512)
-	if (ZoneNearViewer(mo, cv_zoneradius.value + (hard ? 0 : ZONE_HYST)))
+	if (ZoneNearViewer(mo, ZoneRadius() + (hard ? 0 : ZONE_HYST)))
 		return false;
 
 	// 3. Sections
-	return ZoneSectionOf(mo) != zone_player;
+	if (ZoneSectionOf(mo) != zone_player)
+		return true;
+	return ZoneReach() && !ZoneNearViewer(mo, ZoneReach() + (hard ? 0 : ZONE_HYST));
 }
 
 // TRUE: skip this object's thinker this tic.
@@ -828,6 +857,6 @@ void P_DormantReport(FILE *out)
 	fprintf(out, "Zones|map=MAP%02d|switch=%s|built=%u|active=%u|routepoints=%d|sections=%d|section=%d|hardsleep_per_tic=%.0f|radius=%d\n",
 		gamemap, cv_zones.value ? "on" : "off", (unsigned)zone_built,
 		(unsigned)(cv_zones.value && zone_ok), zone_npts, zone_ok ? zone_sections : 0, zone_player + 1,
-		zone_tics ? (double)zone_hard_total / (double)zone_tics : 0.0, cv_zoneradius.value);
+		zone_tics ? (double)zone_hard_total / (double)zone_tics : 0.0, ZoneRadius());
 	fflush(out);
 }

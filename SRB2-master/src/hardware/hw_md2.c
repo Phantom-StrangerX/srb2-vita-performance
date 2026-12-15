@@ -1281,6 +1281,44 @@ static INT32 GetAnimDuration(mobj_t *mobj) //part of p_mobj's setplayermobjstate
 // HWR_DrawModel
 //
 
+#ifdef __vita__
+// Loads a model with its textures ahead of time, the same way HWR_DrawModel
+// does on first sight. FALSE if the sprite's own images are needed instead.
+boolean HWR_PreloadModel(md2_t *md2)
+{
+	char filename[64];
+	GLPatch_t *hw = md2->grpatch ? ((patch_t *)md2->grpatch)->hardware : NULL;
+
+	if (md2->error)
+		return false;
+	if (!md2->notexturefile && (!hw || !hw->mipmap->downloaded))
+		md2_loadTexture(md2);
+	hw = md2->grpatch ? ((patch_t *)md2->grpatch)->hardware : NULL;
+	if (!hw || !hw->mipmap->format)
+		return false;
+	if (!md2->noblendfile)
+	{
+		GLPatch_t *blend = md2->blendgrpatch ? ((patch_t *)md2->blendgrpatch)->hardware : NULL;
+		if (!blend || !blend->mipmap->downloaded)
+			md2_loadBlendTexture(md2);
+	}
+	if (!md2->model)
+	{
+		snprintf(filename, sizeof filename, "models/%s", md2->filename);
+		md2->model = md2_readModel(filename);
+		if (!md2->model)
+		{
+			md2->error = true;
+			return false;
+		}
+		md2->model->vbo_max_s = md2->model->max_s;
+		md2->model->vbo_max_t = md2->model->max_t;
+		HWD.pfnCreateModelVBOs(md2->model);
+	}
+	return true;
+}
+#endif
+
 boolean HWR_DrawModel(gl_vissprite_t *spr)
 {
 	md2_t *md2;

@@ -43,6 +43,9 @@ void HWR_InitModels(void);
 void HWR_LoadModels(void);
 
 boolean HWR_DrawModel(gl_vissprite_t *spr);
+#ifdef __vita__
+boolean HWR_PreloadModel(md2_t *md2);
+#endif
 
 #define PLAYERMODELPREFIX "PLAYER"
 

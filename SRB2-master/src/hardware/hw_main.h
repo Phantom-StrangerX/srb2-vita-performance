@@ -34,6 +34,17 @@ typedef struct
 extern boolean hwr_sprstats_on;
 extern hwr_sprstats_t hwr_sprstats;
 extern boolean hwr_in_sprites;
+typedef struct
+{
+	UINT32 walls, flats, patches, models, freekb, beforekb, livekb;
+	UINT64 us;
+	size_t bytes;
+	UINT32 calls;
+	const char *why;
+	boolean cut;
+} hwr_preload_t;
+extern hwr_preload_t hwr_preload;
+void HWR_PreloadLevel(void);
 #endif
 
 // Startup & Shutdown the hardware mode renderer

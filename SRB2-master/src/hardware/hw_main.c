@@ -7408,6 +7408,173 @@ static void HWR_TogglePaletteRendering(void)
 	}
 }
 
+#ifdef __vita__
+#include <vitaGL.h>
+#include <malloc.h>
+// Load what the level uses during the loading screen. Otherwise every
+// texture, sprite and model is read from the memory card, converted and
+// uploaded the first time it comes into view, in the middle of play.
+static consvar_t cv_preload = CVAR_INIT ("vitapreload", "On", CV_SAVE, CV_OnOff, NULL);
+hwr_preload_t hwr_preload;
+#define PRELOAD_MAXUS (12*1000*1000)
+#define PRELOAD_MINFREE (24u << 20)
+#define PRELOAD_MAXLIVE (56 << 20) // all textures held, earlier levels included
+
+// Off only for testing in Vita3K, which returns garbage for free graphics memory. Not saved.
+static consvar_t cv_preloadmem = CVAR_INIT ("vitapreloadmem", "On", 0, CV_OnOff, NULL);
+#define PRELOAD_MAXHEAP (190u << 20) // of 256 MB; the level still needs some to play
+
+static boolean HWR_PreloadRoom(UINT64 start)
+{
+	if (hwr_preload.cut)
+		return false;
+
+	if (hwr_preload.bytes > PRELOAD_MAXLIVE)
+		hwr_preload.why = "texture limit";
+	else if (VITA_FrameClock() - start > PRELOAD_MAXUS)
+		hwr_preload.why = "time";
+	else if (cv_preloadmem.value && vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_VRAM) < PRELOAD_MINFREE)
+		hwr_preload.why = "graphics memory";
+	else if (!(hwr_preload.calls++ & 15) && (size_t)mallinfo().uordblks > PRELOAD_MAXHEAP)
+		hwr_preload.why = "main memory";
+	else
+		return true;
+
+	hwr_preload.cut = true;
+	return false;
+}
+
+extern GLMapTexture_t *gl_textures, *gl_flats;
+
+static void HWR_PreloadCount(const GLMipmap_t *m, const char *name)
+{
+	const size_t bytes = (size_t)m->width * m->height
+		* (m->format == GL_TEXFMT_RGBA ? 4 : (m->format == GL_TEXFMT_AP_88 || m->format == GL_TEXFMT_ALPHA_INTENSITY_88) ? 2 : 1);
+	hwr_preload.bytes += bytes;
+	if (bytes >= 1024*1024)
+		I_OutputMsg("Preload: large texture %.8s %dx%d, %u KB\n", name, (int)m->width, (int)m->height, (unsigned)(bytes >> 10));
+}
+
+static void HWR_PreloadWall(INT32 tex, boolean chroma)
+{
+	GLMapTexture_t *gr = &gl_textures[tex];
+	GLMipmap_t *m;
+
+	if (chroma && !textures[tex]->transparency)
+	{
+		if (gr->mipmap.nextcolormap && gr->mipmap.nextcolormap->downloaded)
+			return;
+		HWR_GetTexture(tex, true);
+		m = gr->mipmap.nextcolormap;
+	}
+	else
+	{
+		if (gr->mipmap.downloaded)
+			return;
+		HWR_GetTexture(tex, false);
+		m = &gr->mipmap;
+	}
+	hwr_preload.walls++;
+	if (m)
+		HWR_PreloadCount(m, textures[tex]->name);
+}
+
+void HWR_PreloadLevel(void)
+{
+	const UINT64 start = VITA_FrameClock();
+	UINT8 *seen;
+	size_t i, j, k;
+	thinker_t *th;
+
+	memset(&hwr_preload, 0, sizeof hwr_preload);
+	if (rendermode != render_opengl || !cv_preload.value || titlemapinaction)
+		return;
+
+	VITA_RT_Stop(); // upload directly; it starts again by itself next frame
+	hwr_preload.beforekb = (UINT32)HWD.pfnGetTextureUsed() >> 10;
+
+	for (i = 0; i < numlines && HWR_PreloadRoom(start); i++)
+		for (j = 0; j < 2; j++)
+		{
+			const boolean twosided = lines[i].sidenum[1] != NO_SIDEDEF;
+			const side_t *side;
+			INT32 tex;
+			if (lines[i].sidenum[j] == NO_SIDEDEF)
+				continue;
+			side = &sides[lines[i].sidenum[j]];
+#define PRELOADTEX(t, chroma) \
+			tex = R_GetTextureNum(t); \
+			if (tex > 0 && tex < numtextures && HWR_PreloadRoom(start)) HWR_PreloadWall(tex, chroma);
+			PRELOADTEX(side->toptexture, false)
+			PRELOADTEX(side->bottomtexture, false)
+			PRELOADTEX(side->midtexture, twosided)
+#undef PRELOADTEX
+		}
+
+	for (i = 0; i < numlevelflats && HWR_PreloadRoom(start); i++)
+	{
+		INT32 tex;
+		if (levelflats[i].type == LEVELFLAT_NONE || levelflats[i].texture_id < 0)
+			continue;
+		tex = texturetranslation[levelflats[i].texture_id];
+		if (gl_flats[tex].mipmap.downloaded)
+			continue;
+		HWR_GetLevelFlat(&levelflats[i], false);
+		hwr_preload.flats++;
+		HWR_PreloadCount(&gl_flats[tex].mipmap, textures[tex]->name);
+		Z_Free(textures[tex]->flat); // the upload copy stays, this one is not needed again
+		textures[tex]->flat = NULL;
+	}
+
+	seen = calloc(numsprites, 1);
+	if (seen)
+	{
+		for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
+			if (!th->removing && (size_t)((mobj_t *)th)->sprite < numsprites)
+				seen[((mobj_t *)th)->sprite] = 1;
+		seen[SPR_PLAY] = seen[SPR_NULL] = 0;
+
+		for (i = 0; i < numsprites && HWR_PreloadRoom(start); i++)
+		{
+			if (!seen[i])
+				continue;
+			if (cv_glmodels.value && i < NUMSPRITES && md2_models[i].found && md2_models[i].scale >= 0.0f
+				&& HWR_PreloadModel(&md2_models[i]))
+			{
+				hwr_preload.models++;
+				continue;
+			}
+			for (j = 0; j < sprites[i].numframes && HWR_PreloadRoom(start); j++)
+			{
+				const spriteframe_t *sf = &sprites[i].spriteframes[j];
+				const size_t angles = sf->rotate == SRF_SINGLE ? 1 : (sf->rotate & SRF_3DGE) ? 16 : 8;
+				lumpnum_t last = LUMPERROR;
+				for (k = 0; k < angles; k++)
+				{
+					if (sf->lumppat[k] == LUMPERROR || sf->lumppat[k] == last)
+						continue;
+					last = sf->lumppat[k];
+					{
+						patch_t *patch = (patch_t *)W_CachePatchNum(last, PU_SPRITE);
+						HWR_GetPatch(patch);
+						HWR_PreloadCount(((GLPatch_t *)patch->hardware)->mipmap, sprnames[i]);
+					}
+					hwr_preload.patches++;
+				}
+			}
+		}
+		free(seen);
+	}
+	HWR_SetCurrentTexture(NULL);
+	hwr_preload.us = VITA_FrameClock() - start;
+	hwr_preload.livekb = (UINT32)HWD.pfnGetTextureUsed() >> 10;
+	hwr_preload.freekb = (UINT32)((vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_VRAM)) >> 10);
+	I_OutputMsg("Preload: %u wall textures, %u flats, %u sprite images, %u models in %u ms, %u KB graphics memory left%s\n",
+		hwr_preload.walls, hwr_preload.flats, hwr_preload.patches, hwr_preload.models,
+		(unsigned)(hwr_preload.us / 1000), hwr_preload.freekb, hwr_preload.cut ? " (stopped early)" : "");
+}
+#endif
+
 void HWR_LoadLevel(void)
 {
 #ifdef ALAM_LIGHTING
@@ -7557,6 +7724,10 @@ void HWR_AddCommands(void)
 	CV_RegisterVar(&cv_glmodellighting);
 	CV_RegisterVar(&cv_glmodelinterpolation);
 	CV_RegisterVar(&cv_glmodels);
+#ifdef __vita__
+	CV_RegisterVar(&cv_preload);
+	CV_RegisterVar(&cv_preloadmem);
+#endif
 
 	CV_RegisterVar(&cv_glskydome);
 	CV_RegisterVar(&cv_glspritebillboarding);

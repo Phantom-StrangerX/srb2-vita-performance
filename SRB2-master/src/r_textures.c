@@ -764,7 +764,9 @@ void R_FlushTextureCache(void)
 		for (i = 0; i < numtextures; i++)
 		{
 			Z_Free(textures[i]->flat);
+			textures[i]->flat = NULL; // not every flat has its owner set
 			Z_Free(texturecache[i]);
+			texturecache[i] = NULL;
 		}
 }
 
