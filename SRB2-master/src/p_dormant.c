@@ -329,7 +329,8 @@ static void DormantChanged(void)
 	dormant_forced = false;
 	P_DormantUpdate();
 }
-static consvar_t cv_fastskip, cv_zonelevel;
+static consvar_t cv_fastskip, cv_zonelevel, cv_awakelog;
+extern consvar_t cv_chasesleep; // also in m_menu.c
 void P_DormantInit(void)
 {
 	CV_RegisterVar(&cv_fastskip);
@@ -352,6 +353,8 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_zonelevel);
+	CV_RegisterVar(&cv_chasesleep);
+	CV_RegisterVar(&cv_awakelog);
 	CV_RegisterVar(&cv_modelqueue);
 	CV_RegisterVar(&cv_rainbatch);
 	CV_RegisterVar(&cv_zoneradius);
@@ -617,6 +620,7 @@ static void ZoneBuild(void)
 }
 
 // Called once per tic before thinkers run.
+static void AwakeLog(void);
 static void ZoneUpdate(void)
 {
 	mobj_t *pmo;
@@ -656,6 +660,7 @@ static void ZoneUpdate(void)
 	}
 
 	zone_on = true;
+	AwakeLog();
 	zone_tics++;
 	zone_hard_total += zone_hard_last;
 
@@ -702,24 +707,102 @@ static boolean ZoneLiveByPosition(mobj_t *mo)
 	return ZoneSectionOf(mo) == zone_player && (!ZoneReach() || ZoneNearViewer(mo, ZoneReach() + ZONE_HYST));
 }
 
+// Enemies that spotted the player used to stay awake for good, from anywhere
+// in the level. On: once they are as far off as anything else that sleeps,
+// they pause in mid-chase, and carry on when the player comes back.
+consvar_t cv_chasesleep = CVAR_INIT("vitachasesleep", "Off", CV_SAVE, CV_OnOff, NULL);
+
+// Census: what stays awake, and why. Counted while the objects are re-decided
+// anyway, so it needs no pass of its own. One log line every 10 seconds.
+static consvar_t cv_awakelog = CVAR_INIT("vitaawakelog", "On", CV_SAVE, CV_OnOff, NULL);
+enum { AW_KIND, AW_RECENT, AW_CHASE, AW_MOVING, AW_REFPLAYER, AW_REFLIVE, AW_NEAR, AW_REASONS };
+static const char *const aw_names[AW_REASONS] = {"kind", "just_woken", "chasing", "moving", "tied_to_player", "tied_to_live", "near"};
+static INT32 aw_reason;
+static UINT32 aw_count[AW_REASONS], aw_far[AW_REASONS], aw_touched;
+static UINT16 aw_types[MT_FIRSTFREESLOT][AW_REASONS];
+static tic_t aw_start;
+
+static void AwakeReset(void)
+{
+	memset(aw_count, 0, sizeof aw_count);
+	memset(aw_far, 0, sizeof aw_far);
+	memset(aw_types, 0, sizeof aw_types);
+	aw_touched = 0;
+	aw_start = leveltime;
+}
+
+static void AwakeCount(mobj_t *mo)
+{
+	aw_count[aw_reason]++;
+	if (aw_reason == AW_NEAR || ZoneLiveByPosition(mo))
+		return;
+	aw_far[aw_reason]++;
+	if (mo->type < MT_FIRSTFREESLOT && aw_types[mo->type][aw_reason] < UINT16_MAX)
+		aw_types[mo->type][aw_reason]++;
+}
+
+static void AwakeLog(void)
+{
+	char line[1600]; // longest possible line is under 1000
+	size_t len;
+	INT32 i, j, n;
+	const UINT32 rounds = (leveltime - aw_start) / 8; // every object is decided once per 8 tics
+
+	if (leveltime < aw_start)
+		AwakeReset();
+	if (leveltime - aw_start < 10*TICRATE)
+		return;
+	if (cv_awakelog.value && rounds)
+	{
+		len = snprintf(line, sizeof line, "Awake: section %d, asleep %u, touched_per_tic %u | all", zone_player + 1, zone_hard_last,
+			aw_touched / (UINT32)(leveltime - aw_start));
+		for (i = 0; i < AW_REASONS; i++)
+			len += snprintf(line + len, sizeof line - len, " %s=%u", aw_names[i], aw_count[i] / rounds);
+		len += snprintf(line + len, sizeof line - len, " | far");
+		for (i = 0; i < AW_NEAR; i++)
+			len += snprintf(line + len, sizeof line - len, " %s=%u", aw_names[i], aw_far[i] / rounds);
+		len += snprintf(line + len, sizeof line - len, " | far types");
+		for (n = 0; n < 12; n++)
+		{
+			INT32 bt = 0, br = 0;
+			for (i = 0; i < MT_FIRSTFREESLOT; i++)
+				for (j = 0; j < AW_REASONS; j++)
+					if (aw_types[i][j] > aw_types[bt][br])
+						bt = i, br = j;
+			if (aw_types[bt][br] < rounds)
+				break;
+			len += snprintf(line + len, sizeof line - len, " %d:%s=%u", bt, aw_names[br], aw_types[bt][br] / rounds);
+			aw_types[bt][br] = 0;
+		}
+		I_OutputMsg("%s\n", line);
+	}
+	AwakeReset();
+}
+
 static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
 {
 	mobj_t *refs[4];
 	INT32 i;
+	boolean chasing = false;
+
+	aw_reason = AW_KIND;
 
 	// 1. Safety rules
 	if (mo->player || mo->type >= MT_FIRSTFREESLOT || mo->thinker.removing
 		|| mo->health <= 0 || mo->fuse
 		|| (mo->flags & (MF_BOSS|MF_MISSILE)) || LUA_DormantHook(mo->type))
 		return false;
+	aw_reason = AW_RECENT;
 	if (mo->zone_wake && leveltime - mo->zone_wake < ZONE_MINAWAKE)
 		return false;
 	if (mo->flags & MF_ENEMY)
 	{
-		if (mo->target && !P_MobjWasRemoved(mo->target) && mo->target->player)
+		aw_reason = AW_CHASE;
+		chasing = mo->target && !P_MobjWasRemoved(mo->target) && mo->target->player;
+		if (chasing && !cv_chasesleep.value)
 			return false; // chasing someone
 	}
-	else if (mo->momx || mo->momy || mo->momz)
+	else if ((aw_reason = AW_MOVING), (mo->momx || mo->momy || mo->momz))
 		return false; // thrown, pushed, carried, falling
 	refs[0] = mo->target; refs[1] = mo->tracer; refs[2] = mo->hnext; refs[3] = mo->hprev;
 	for (i = 0; i < 4; ++i)
@@ -727,10 +810,14 @@ static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
 		mobj_t *r = refs[i];
 		if (!r || P_MobjWasRemoved(r))
 			continue;
-		if (r->player || (r->flags & MF_BOSS) || ZoneLiveByPosition(r))
+		if (i == 0 && chasing)
+			continue; // the one it chases, which the distance rules below cover
+		aw_reason = (r->player || (r->flags & MF_BOSS)) ? AW_REFPLAYER : AW_REFLIVE;
+		if (aw_reason == AW_REFPLAYER || ZoneLiveByPosition(r))
 			return false;
 	}
 
+	aw_reason = AW_NEAR;
 	// 2. The sphere (wake at the radius, sleep only past radius + 512)
 	if (ZoneNearViewer(mo, ZoneRadius() + (hard ? 0 : ZONE_HYST)))
 		return false;
@@ -749,6 +836,7 @@ static boolean ZoneHardSleep(mobj_t *mo)
 	if (mo->dormant_flags & DORMANT_WAKE)
 	{
 		// Touched, hit, or pushed by a moving floor while asleep.
+		aw_touched++;
 		if (hard)
 		{
 			mo->zone_flags &= ~ZONE_HARD;
@@ -761,6 +849,8 @@ static boolean ZoneHardSleep(mobj_t *mo)
 	if (((leveltime + ((size_t)mo >> 6)) & 7) == 0)
 	{
 		boolean sleep = ZoneShouldSleep(mo, hard);
+		if (!sleep && cv_awakelog.value)
+			AwakeCount(mo);
 		if (sleep && !hard)
 		{
 			mo->zone_sect = (UINT8)(ZoneSectionOf(mo) + 1);
@@ -830,6 +920,11 @@ boolean P_DormantSkip(mobj_t *mo)
 boolean P_ZoneTouchWakes(mobj_t *t)
 {
 	if (!t || P_MobjWasRemoved(t))
+		return false;
+	// A torch's drifting flame touches the torch that made it. That woke the
+	// torch, which made another one: once lit, torches never slept again.
+	// These particles collide with nothing, so they have no one to wake.
+	if (t->type == MT_FLAMEPARTICLE)
 		return false;
 	if (t->player || (t->flags & (MF_MISSILE|MF_BOSS)) || t->momx || t->momy || t->momz)
 		return true;

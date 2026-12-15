@@ -1024,6 +1024,10 @@ static menuitem_t MP_PlayerSetupMenu[] =
 // Options and most (?) of its submenus
 // ------------------------------------
 // Prefix: OP_
+#ifdef __vita__
+extern consvar_t cv_sonicstop; // p_user.c
+extern consvar_t cv_chasesleep; // p_dormant.c
+#endif
 static menuitem_t OP_MainMenu[] =
 {
 	{IT_SUBMENU | IT_STRING, NULL, "Player 1 Controls...", &OP_P1ControlsDef,   10},
@@ -1036,11 +1040,11 @@ static menuitem_t OP_MainMenu[] =
 	{IT_CALL    | IT_STRING, NULL, "Server Options...",    M_ServerOptions,     80},
 
 	{IT_SUBMENU | IT_STRING, NULL, "Data Options...",      &OP_DataOptionsDef, 100},
+#ifdef __vita__
+	{IT_STRING  | IT_CVAR, NULL, "Far enemies sleep",     &cv_chasesleep,    120},
+#endif
 };
 
-#ifdef __vita__
-extern consvar_t cv_sonicstop; // p_user.c
-#endif
 static menuitem_t OP_P1ControlsMenu[] =
 {
 	{IT_CALL    | IT_STRING, NULL, "Control Configuration...", M_Setup1PControlsMenu,   10},
