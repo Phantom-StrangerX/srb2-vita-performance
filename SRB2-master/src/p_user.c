@@ -8092,6 +8092,121 @@ static void P_SkidStuff(player_t *player)
 	}
 }
 
+#ifdef __vita__
+// Circle (Custom 1): brake on the ground, ground pound in the air.
+// Not in netgames: other players' games would not agree on where you are.
+consvar_t cv_sonicstop = CVAR_INIT ("sonicstop", "On", CV_SAVE, CV_OnOff, NULL);
+
+#define POUNDSPEED (36*FRACUNIT)
+static boolean groundpound[MAXPLAYERS];
+
+static void P_VitaCircle(player_t *player)
+{
+	mobj_t *mo = player->mo;
+	ticcmd_t *cmd = &player->cmd;
+	const size_t num = player - players;
+	const boolean grounded = P_IsObjectOnGround(mo);
+	const boolean held = cv_sonicstop.value && !netgame && (cmd->buttons & BT_CUSTOM1);
+	const boolean pressed = held && !(player->lastbuttons & BT_CUSTOM1);
+	const boolean able = mo->health && !player->spectator && !player->exiting && !player->climbing
+		&& !player->powers[pw_carry] && !player->powers[pw_nocontrol] && !P_PlayerInPain(player)
+		&& !(player->pflags & (PF_STASIS|PF_SLIDING));
+
+	if (groundpound[num])
+	{
+		if (able && !grounded && (player->pflags & PF_JUMPED) && P_MobjFlip(mo)*mo->momz < 0)
+		{
+			// Still going down: no steering, trail behind the ball
+			cmd->forwardmove = cmd->sidemove = 0;
+			mo->momx = player->cmomx;
+			mo->momy = player->cmomy;
+			P_SpawnSpinMobj(player, player->spinitem);
+			return;
+		}
+
+		// Landed, sprung, hurt or grabbed
+		groundpound[num] = false;
+		player->powers[pw_strong] &= ~STR_HEAVY;
+		if (able && grounded)
+		{
+			mo->momx = player->cmomx;
+			mo->momy = player->cmomy;
+			S_StartSound(mo, sfx_s3k4c);
+			P_SpawnSkidDust(player, mo->radius, false);
+			P_SpawnSkidDust(player, mo->radius, false);
+			P_SpawnSkidDust(player, mo->radius, false);
+		}
+	}
+
+	if (!held || !able)
+		return;
+
+	if (grounded)
+	{
+		fixed_t rx = mo->momx - player->cmomx, ry = mo->momy - player->cmomy;
+		const fixed_t speed = FixedHypot(rx, ry);
+		fixed_t acceleration, brake;
+
+		if (player->pflags & PF_STARTDASH) // charging a spindash
+			return;
+
+		cmd->forwardmove = cmd->sidemove = 0;
+		if (!speed)
+			return;
+
+		// Same push as the stick held fully back, see P_3dMovement
+		acceleration = player->accelstart + (FixedDiv(speed, mo->scale)>>FRACBITS) * player->acceleration;
+		if (mo->eflags & (MFE_UNDERWATER|MFE_GOOWATER))
+			acceleration = 2*acceleration/3;
+		if (mo->movefactor != FRACUNIT)
+			acceleration = FixedMul(acceleration<<FRACBITS, mo->movefactor)>>FRACBITS;
+		brake = FixedMul(50 * player->thrustfactor * acceleration, mo->scale);
+
+		if (!player->skidtime && !(mo->eflags & MFE_GOOWATER) && !(player->pflags & (PF_JUMPED|PF_SPINNING))
+			&& !(player->charflags & SF_NOSKID) && speed >= FixedMul(player->runspeed/2, mo->scale))
+		{
+			if (mo->state-states != S_PLAY_SKID)
+				P_SetMobjState(mo, S_PLAY_SKID);
+			mo->tics = player->skidtime = (mo->movefactor == FRACUNIT) ? TICRATE/2 : (FixedDiv(35<<(FRACBITS-1), FixedSqrt(mo->movefactor)))>>FRACBITS;
+			S_StartSound(mo, sfx_skid);
+		}
+
+		// Unlike the stick, stop at zero instead of turning around
+		if (brake >= speed)
+			rx = ry = 0;
+		else
+		{
+			const fixed_t keep = FixedDiv(speed - brake, speed);
+			rx = FixedMul(rx, keep);
+			ry = FixedMul(ry, keep);
+		}
+		mo->momx = rx + player->cmomx;
+		mo->momy = ry + player->cmomy;
+	}
+	else if (pressed && !(mo->eflags & MFE_GOOWATER))
+	{
+		player->pflags &= ~(PF_STARTJUMP|PF_NOJUMPDAMAGE|PF_SPINNING|PF_STARTDASH|PF_GLIDING|PF_BOUNCING|PF_SHIELDABILITY|PF_CANCARRY);
+		player->pflags |= PF_JUMPED|PF_THOKKED;
+		player->powers[pw_tailsfly] = 0;
+		player->secondjump = 0;
+		player->glidetime = 0;
+		player->homing = 0;
+		player->fly1 = 0;
+		player->dashmode = 0;
+		player->skidtime = 0;
+		// Go through enemies and monitors; rebounding at this speed would throw you into the sky
+		player->powers[pw_strong] = STR_HEAVY;
+		cmd->forwardmove = cmd->sidemove = 0;
+		mo->momx = player->cmomx;
+		mo->momy = player->cmomy;
+		P_SetObjectMomZ(mo, -POUNDSPEED, false);
+		P_SetMobjState(mo, S_PLAY_ROLL);
+		S_StartSound(mo, sfx_s3k43);
+		groundpound[num] = true;
+	}
+}
+#endif
+
 //
 // P_MovePlayer
 void P_MovePlayer(player_t *player)
@@ -8257,6 +8372,10 @@ void P_MovePlayer(player_t *player)
 	//////////////////////
 	// MOVEMENT CODE	//
 	//////////////////////
+
+#ifdef __vita__
+	P_VitaCircle(player);
+#endif
 
 	if (twodlevel || player->mo->flags2 & MF2_TWOD) // 2d-level, so special control applies.
 		P_2dMovement(player);

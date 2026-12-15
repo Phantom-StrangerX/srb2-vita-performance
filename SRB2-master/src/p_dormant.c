@@ -344,6 +344,10 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_barrelsleep);
 	CV_RegisterVar(&cv_decorskip);
 	CV_RegisterVar(&cv_guardthrottle);
+	{
+		extern consvar_t cv_sonicstop; // p_user.c
+		CV_RegisterVar(&cv_sonicstop);
+	}
 	CV_RegisterVar(&cv_flamefar);
 	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
