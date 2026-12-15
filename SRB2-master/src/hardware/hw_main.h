@@ -38,12 +38,14 @@ typedef struct
 {
 	UINT32 walls, flats, patches, models, freekb, beforekb, livekb;
 	UINT64 us;
-	size_t bytes;
+	UINT64 wallus, flatus, spriteus, modelus, checkus, uploadus;
+	size_t bytes, checkedbytes;
 	UINT32 calls;
 	const char *why;
 	boolean cut;
 } hwr_preload_t;
 extern hwr_preload_t hwr_preload;
+extern UINT64 hwr_uploadus; // time spent handing textures to vitaGL
 void HWR_PreloadLevel(void);
 #endif
 

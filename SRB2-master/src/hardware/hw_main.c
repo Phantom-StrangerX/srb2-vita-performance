@@ -7417,29 +7417,49 @@ static void HWR_TogglePaletteRendering(void)
 static consvar_t cv_preload = CVAR_INIT ("vitapreload", "On", CV_SAVE, CV_OnOff, NULL);
 hwr_preload_t hwr_preload;
 #define PRELOAD_MAXUS (12*1000*1000)
-#define PRELOAD_MINFREE (24u << 20)
+#define PRELOAD_MINFREE (32u << 20)
 #define PRELOAD_MAXLIVE (56 << 20) // all textures held, earlier levels included
 
 // Off only for testing in Vita3K, which returns garbage for free graphics memory. Not saved.
 static consvar_t cv_preloadmem = CVAR_INIT ("vitapreloadmem", "On", 0, CV_OnOff, NULL);
 #define PRELOAD_MAXHEAP (190u << 20) // of 256 MB; the level still needs some to play
 
-static boolean HWR_PreloadRoom(UINT64 start)
+static UINT64 preloadstart;
+
+// Cheap, may be asked for every wall
+static boolean HWR_PreloadRoom(void)
 {
 	if (hwr_preload.cut)
 		return false;
-
 	if (hwr_preload.bytes > PRELOAD_MAXLIVE)
 		hwr_preload.why = "texture limit";
-	else if (VITA_FrameClock() - start > PRELOAD_MAXUS)
+	else if (VITA_FrameClock() - preloadstart > PRELOAD_MAXUS)
 		hwr_preload.why = "time";
-	else if (cv_preloadmem.value && vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_VRAM) < PRELOAD_MINFREE)
-		hwr_preload.why = "graphics memory";
-	else if (!(hwr_preload.calls++ & 15) && (size_t)mallinfo().uordblks > PRELOAD_MAXHEAP)
-		hwr_preload.why = "main memory";
 	else
 		return true;
+	hwr_preload.cut = true;
+	return false;
+}
 
+// Right before something is really loaded. Both memory counters walk their
+// whole heap, about a millisecond on a Vita, so only look now and then.
+static boolean HWR_PreloadMemory(boolean large)
+{
+	UINT64 t;
+
+	if (!HWR_PreloadRoom())
+		return false;
+	if ((hwr_preload.calls++ & 15) && !large && hwr_preload.bytes - hwr_preload.checkedbytes < (2u << 20))
+		return true;
+	hwr_preload.checkedbytes = hwr_preload.bytes;
+	t = VITA_FrameClock();
+	if (cv_preloadmem.value && vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_VRAM) < PRELOAD_MINFREE)
+		hwr_preload.why = "graphics memory";
+	else if ((size_t)mallinfo().uordblks > PRELOAD_MAXHEAP)
+		hwr_preload.why = "main memory";
+	hwr_preload.checkus += VITA_FrameClock() - t;
+	if (!hwr_preload.why)
+		return true;
 	hwr_preload.cut = true;
 	return false;
 }
@@ -7464,12 +7484,16 @@ static void HWR_PreloadWall(INT32 tex, boolean chroma)
 	{
 		if (gr->mipmap.nextcolormap && gr->mipmap.nextcolormap->downloaded)
 			return;
+		if (!HWR_PreloadMemory(textures[tex]->width * textures[tex]->height >= 1024*1024))
+			return;
 		HWR_GetTexture(tex, true);
 		m = gr->mipmap.nextcolormap;
 	}
 	else
 	{
 		if (gr->mipmap.downloaded)
+			return;
+		if (!HWR_PreloadMemory(textures[tex]->width * textures[tex]->height >= 1024*1024))
 			return;
 		HWR_GetTexture(tex, false);
 		m = &gr->mipmap;
@@ -7482,6 +7506,7 @@ static void HWR_PreloadWall(INT32 tex, boolean chroma)
 void HWR_PreloadLevel(void)
 {
 	const UINT64 start = VITA_FrameClock();
+	UINT64 t;
 	UINT8 *seen;
 	size_t i, j, k;
 	thinker_t *th;
@@ -7490,10 +7515,12 @@ void HWR_PreloadLevel(void)
 	if (rendermode != render_opengl || !cv_preload.value || titlemapinaction)
 		return;
 
+	preloadstart = start;
+	hwr_uploadus = 0;
 	VITA_RT_Stop(); // upload directly; it starts again by itself next frame
 	hwr_preload.beforekb = (UINT32)HWD.pfnGetTextureUsed() >> 10;
 
-	for (i = 0; i < numlines && HWR_PreloadRoom(start); i++)
+	for (i = 0; i < numlines && HWR_PreloadRoom(); i++)
 		for (j = 0; j < 2; j++)
 		{
 			const boolean twosided = lines[i].sidenum[1] != NO_SIDEDEF;
@@ -7504,14 +7531,17 @@ void HWR_PreloadLevel(void)
 			side = &sides[lines[i].sidenum[j]];
 #define PRELOADTEX(t, chroma) \
 			tex = R_GetTextureNum(t); \
-			if (tex > 0 && tex < numtextures && HWR_PreloadRoom(start)) HWR_PreloadWall(tex, chroma);
+			if (tex > 0 && tex < numtextures) HWR_PreloadWall(tex, chroma);
 			PRELOADTEX(side->toptexture, false)
 			PRELOADTEX(side->bottomtexture, false)
 			PRELOADTEX(side->midtexture, twosided)
 #undef PRELOADTEX
 		}
 
-	for (i = 0; i < numlevelflats && HWR_PreloadRoom(start); i++)
+	t = VITA_FrameClock();
+	hwr_preload.wallus = t - start;
+
+	for (i = 0; i < numlevelflats && HWR_PreloadRoom(); i++)
 	{
 		INT32 tex;
 		if (levelflats[i].type == LEVELFLAT_NONE || levelflats[i].texture_id < 0)
@@ -7519,12 +7549,16 @@ void HWR_PreloadLevel(void)
 		tex = texturetranslation[levelflats[i].texture_id];
 		if (gl_flats[tex].mipmap.downloaded)
 			continue;
+		if (!HWR_PreloadMemory(false))
+			break;
 		HWR_GetLevelFlat(&levelflats[i], false);
 		hwr_preload.flats++;
 		HWR_PreloadCount(&gl_flats[tex].mipmap, textures[tex]->name);
 		Z_Free(textures[tex]->flat); // the upload copy stays, this one is not needed again
 		textures[tex]->flat = NULL;
 	}
+
+	hwr_preload.flatus = VITA_FrameClock() - t;
 
 	seen = calloc(numsprites, 1);
 	if (seen)
@@ -7534,17 +7568,26 @@ void HWR_PreloadLevel(void)
 				seen[((mobj_t *)th)->sprite] = 1;
 		seen[SPR_PLAY] = seen[SPR_NULL] = 0;
 
-		for (i = 0; i < numsprites && HWR_PreloadRoom(start); i++)
+		for (i = 0; i < numsprites && HWR_PreloadRoom(); i++)
 		{
 			if (!seen[i])
 				continue;
-			if (cv_glmodels.value && i < NUMSPRITES && md2_models[i].found && md2_models[i].scale >= 0.0f
-				&& HWR_PreloadModel(&md2_models[i]))
+			t = VITA_FrameClock();
+			if (cv_glmodels.value && i < NUMSPRITES && md2_models[i].found && md2_models[i].scale >= 0.0f)
 			{
-				hwr_preload.models++;
-				continue;
+				boolean done;
+				if (!HWR_PreloadMemory(true))
+					break;
+				done = HWR_PreloadModel(&md2_models[i]);
+				hwr_preload.modelus += VITA_FrameClock() - t;
+				if (done)
+				{
+					hwr_preload.models++;
+					continue;
+				}
+				t = VITA_FrameClock();
 			}
-			for (j = 0; j < sprites[i].numframes && HWR_PreloadRoom(start); j++)
+			for (j = 0; j < sprites[i].numframes && HWR_PreloadRoom(); j++)
 			{
 				const spriteframe_t *sf = &sprites[i].spriteframes[j];
 				const size_t angles = sf->rotate == SRF_SINGLE ? 1 : (sf->rotate & SRF_3DGE) ? 16 : 8;
@@ -7554,6 +7597,8 @@ void HWR_PreloadLevel(void)
 					if (sf->lumppat[k] == LUMPERROR || sf->lumppat[k] == last)
 						continue;
 					last = sf->lumppat[k];
+					if (!HWR_PreloadMemory(false))
+						break;
 					{
 						patch_t *patch = (patch_t *)W_CachePatchNum(last, PU_SPRITE);
 						HWR_GetPatch(patch);
@@ -7562,11 +7607,13 @@ void HWR_PreloadLevel(void)
 					hwr_preload.patches++;
 				}
 			}
+			hwr_preload.spriteus += VITA_FrameClock() - t;
 		}
 		free(seen);
 	}
 	HWR_SetCurrentTexture(NULL);
 	hwr_preload.us = VITA_FrameClock() - start;
+	hwr_preload.uploadus = hwr_uploadus;
 	hwr_preload.livekb = (UINT32)HWD.pfnGetTextureUsed() >> 10;
 	hwr_preload.freekb = (UINT32)((vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_VRAM)) >> 10);
 	I_OutputMsg("Preload: %u wall textures, %u flats, %u sprite images, %u models in %u ms, %u KB graphics memory left%s\n",

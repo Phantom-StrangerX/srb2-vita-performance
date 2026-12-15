@@ -389,6 +389,10 @@ static void Bench_EndSegment(void)
 	fprintf(out, "Preload|map=%d|walls=%u|flats=%u|sprites=%u|models=%u|ms=%u|textures_before_kb=%u|textures_after_kb=%u|graphics_mem_left_kb=%u|stopped_early=%d (%s)\n",
 		(int)gamemap, (unsigned)hwr_preload.walls, (unsigned)hwr_preload.flats, (unsigned)hwr_preload.patches,
 		(unsigned)hwr_preload.models, (unsigned)(hwr_preload.us / 1000), (unsigned)hwr_preload.beforekb, (unsigned)hwr_preload.livekb, (unsigned)hwr_preload.freekb, (int)hwr_preload.cut, hwr_preload.why ? hwr_preload.why : "no");
+	fprintf(out, "PreloadTime|map=%d|walls_ms=%u|flats_ms=%u|sprites_ms=%u|models_ms=%u|memory_checks_ms=%u|uploads_ms=%u\n",
+		(int)gamemap, (unsigned)(hwr_preload.wallus / 1000), (unsigned)(hwr_preload.flatus / 1000),
+		(unsigned)(hwr_preload.spriteus / 1000), (unsigned)(hwr_preload.modelus / 1000),
+		(unsigned)(hwr_preload.checkus / 1000), (unsigned)(hwr_preload.uploadus / 1000));
 	if (spritestats && out)
 	{
 		const hwr_sprstats_t *s = &hwr_sprstats;

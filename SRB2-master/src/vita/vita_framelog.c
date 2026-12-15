@@ -56,6 +56,9 @@ static UINT64 framestart, phasestart, windowstart, segmentstart;
 static vflcount_t framebase;
 static vflstats_t cur, window, segment;
 static boolean segmenton;
+// Worst frames of the segment, worst first
+#define VFL_WORST 6
+static struct { vflstats_t s; UINT64 at; } worst[VFL_WORST];
 static UINT16 *samples;
 static UINT32 numsamples;
 static FILE *stabilityout;
@@ -342,6 +345,14 @@ void VITA_FrameEnd(UINT32 tics)
 	if (segmenton)
 	{
 		VFL_Merge(&segment, &cur);
+		if (total >= VFL_HITCH_US && total > worst[VFL_WORST-1].s.totalus)
+		{
+			INT32 i = VFL_WORST-1;
+			for (; i > 0 && total > worst[i-1].s.totalus; i--)
+				worst[i] = worst[i-1];
+			worst[i].s = cur;
+			worst[i].at = now - segmentstart;
+		}
 		if (samples && numsamples < VFL_MAXSAMPLES)
 			samples[numsamples++] = (UINT16)min(VFL_Ms10(total), 65535);
 	}
@@ -369,6 +380,7 @@ void VITA_FrameSegmentBegin(void)
 	if (!samples)
 		samples = malloc(VFL_MAXSAMPLES * sizeof *samples);
 	memset(&segment, 0, sizeof segment);
+	memset(worst, 0, sizeof worst);
 	numsamples = 0;
 	segmentstart = VITA_FrameClock();
 	segmenton = true;
@@ -393,4 +405,19 @@ void VITA_FrameSegmentEnd(const char *label, FILE *out)
 		lowus = (UINT32)(sum * 100 / count);
 	}
 	VFL_Print(label, &segment, VITA_FrameClock() - segmentstart, lowus, out);
+	if (out)
+	{
+		UINT32 i;
+		for (i = 0; i < VFL_WORST && worst[i].s.totalus; i++)
+		{
+			const vflstats_t *w = &worst[i].s;
+			fprintf(out, "Hitch|at_s=%u.%u|ms=%u.%u|tics=%u|tics_ms=%u.%u|display_ms=%u.%u|present_wait_ms=%u.%u|view_ms=%u.%u"
+				"|bsp_ms=%u.%u|sprites_ms=%u.%u|skybox_ms=%u.%u|reads=%u|read_ms=%u.%u|uploads=%u|upload_kb=%u|render_thread_ms=%u.%u|zonewait_ms=%u.%u\n",
+				(unsigned)(worst[i].at / 1000000), (unsigned)(worst[i].at / 100000 % 10), MS10(w->totalus),
+				(unsigned)w->tics, MS10(w->phaseus[VFL_TICS]), MS10(w->phaseus[VFL_DISPLAY]), MS10(w->counts.presentus),
+				MS10(w->rcallus), MS10(w->bspus), MS10(w->spritedrawus), MS10(w->skyboxus),
+				(unsigned)w->counts.reads, MS10(w->counts.readus), (unsigned)w->counts.uploads,
+				(unsigned)(w->counts.uploadbytes / 1024), MS10(w->counts.renderus), MS10(w->counts.zoneus));
+		}
+	}
 }

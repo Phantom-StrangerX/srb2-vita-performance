@@ -1715,6 +1715,11 @@ static void AllocTextureBuffer(GLMipmap_t *pTexInfo)
 // -----------------+
 // UpdateTexture    : Updates texture data.
 // -----------------+
+#ifdef __vita__
+extern UINT64 VITA_FrameClock(void);
+UINT64 hwr_uploadus;
+#endif
+
 EXPORT void HWRAPI(UpdateTexture) (GLMipmap_t *pTexInfo)
 {
 	// Upload a texture
@@ -1947,7 +1952,11 @@ EXPORT void HWRAPI(SetTexture) (GLMipmap_t *pTexInfo)
 	else
 	{
 #ifdef __vita__
-		UpdateTexture(pTexInfo);
+		{
+			const UINT64 t = VITA_FrameClock();
+			UpdateTexture(pTexInfo);
+			hwr_uploadus += VITA_FrameClock() - t;
+		}
 		VGL_TrackTexture(pTexInfo);
 	}
 }
