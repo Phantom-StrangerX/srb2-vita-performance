@@ -47,6 +47,9 @@ typedef struct thinker_s
 
 	boolean removing;
 	boolean cachable;
+	// Objects only: in zone hard sleep (p_dormant.c). It sits with the list
+	// links so skipping a sleeper reads one cache line. Counts up to 3 tics.
+	UINT8 zonesleep;
 
 #ifdef PARANOIA
 	INT32 debug_mobjtype;

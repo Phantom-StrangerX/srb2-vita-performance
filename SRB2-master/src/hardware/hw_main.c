@@ -50,6 +50,9 @@
 #include <psp2/kernel/cpu.h>
 #include "../vita/vita_debug.h"
 #include "../vita/vita_rthread.h"
+#ifdef __vita__
+#include "../p_dormant.h"
+#endif
 #endif
 
 // ==========================================================================
@@ -3757,10 +3760,14 @@ hwr_sprstats_t hwr_sprstats;
 // HWR_ClearSprites
 // Called at frame start.
 // --------------------------------------------------------------------------
+#ifdef __vita__
+static void HWR_ClearRain(void);
+#endif
 static void HWR_ClearSprites(void)
 {
 #ifdef __vita__
 	gl_visspritecount = gl_visspritebase;
+	HWR_ClearRain();
 #else
 	gl_visspritecount = 0;
 #endif
@@ -5378,6 +5385,263 @@ static void HWR_DrawSpriteTimed(gl_vissprite_t *spr)
 	HWR_DrawSprite(spr);
 }
 
+#ifdef __vita__
+// Rain and snow (vitarainbatch). Drops that look the same (image, light,
+// colormap, translucency) are collected into one group and each group goes to
+// the GPU in a few big draws, instead of every drop being a sorted vissprite
+// with its own draw. Drops outside the view are skipped.
+#define RAINGROUPS 24
+#define RAINDRAW 512 // drops per draw
+
+typedef struct
+{
+	patch_t *gpatch;
+	extracolormap_t *colormap;
+	INT32 light;
+	UINT32 trans;
+	INT32 blendmode;
+	FOutVector *verts;
+	UINT32 count, alloc;
+} raingroup_t;
+
+static raingroup_t raingroups[2][RAINGROUPS]; // main view, skybox
+static UINT32 numraingroups[2];
+static INT32 rainset; // the skybox renders in the middle of the main view
+
+static void HWR_ClearRain(void)
+{
+	UINT32 i;
+	for (i = 0; i < numraingroups[rainset]; i++)
+		raingroups[rainset][i].count = 0;
+	numraingroups[rainset] = 0;
+}
+
+// Returns false if the drop has to go through the old path
+static boolean HWR_CollectRain(precipmobj_t *thing)
+{
+	static raingroup_t *last = NULL;
+	raingroup_t *g = NULL;
+	spritedef_t *sprdef;
+	spriteframe_t *sprframe;
+	size_t lumpoff;
+	patch_t *gpatch;
+	extracolormap_t *colormap;
+	sector_t *sector;
+	INT32 light = 255;
+	UINT32 trans, i;
+	float x, y, z, dx, dy, tz, depth, left, right, top, bottom, xtop, ytop, xbot, ybot;
+	FOutVector *v;
+	const boolean cull = gl_vfrustum && !atransform.flip;
+
+	if (!thing->subsector)
+		return true;
+
+	// Rain and snow only ever move vertically
+	dx = FIXED_TO_FLOAT(thing->x) - gl_viewx;
+	dy = FIXED_TO_FLOAT(thing->y) - gl_viewy;
+	tz = dx * gl_viewcos + dy * gl_viewsin;
+	if (tz < ZCLIP_PLANE)
+		return true;
+	if (cull)
+	{
+		// Furthest this drop can be in view depth, anywhere in its column
+		const float end = FIXED_TO_FLOAT(gl_viewludcos < 0.0f ? thing->ceilingz : thing->floorz) - gl_viewz;
+		depth = tz * gl_viewludsin - end * gl_viewludcos;
+		if (fabsf(dx * gl_viewsin - dy * gl_viewcos) > max(depth, 0.0f) / gl_fovlud * 1.05f + 48.0f)
+			return true;
+	}
+
+	P_PrecipCatchUp(thing);
+
+	trans = (thing->frame & FF_TRANSMASK) >> FF_TRANSSHIFT;
+	if (trans && !R_BlendLevelVisible(thing->blendmode, trans))
+		return true;
+
+	if ((unsigned)thing->sprite >= numsprites)
+		return false;
+	sprdef = &sprites[thing->sprite];
+	if ((size_t)(thing->frame & FF_FRAMEMASK) >= sprdef->numframes)
+		return false;
+	sprframe = &sprdef->spriteframes[thing->frame & FF_FRAMEMASK];
+	lumpoff = sprframe->lumpid[0];
+
+	x = dx + gl_viewx;
+	y = dy + gl_viewy;
+	if (R_UsingFrameInterpolation() && !paused)
+		z = FIXED_TO_FLOAT(thing->old_z + FixedMul(rendertimefrac, thing->z - thing->old_z));
+	else
+		z = FIXED_TO_FLOAT(thing->z);
+	top = FIXED_TO_FLOAT(spritecachedinfo[lumpoff].topoffset);
+	bottom = top - FIXED_TO_FLOAT(spritecachedinfo[lumpoff].height);
+
+	depth = tz * gl_viewludsin - (z - gl_viewz) * gl_viewludcos;
+	if (!cull || fabsf((z - gl_viewz) * gl_viewludsin + tz * gl_viewludcos)
+		<= max(depth, 0.0f) * gl_vtan * 1.05f + 48.0f + max(fabsf(top), fabsf(bottom)))
+	{
+		gpatch = (patch_t *)W_CachePatchNum(sprframe->lumppat[0], PU_SPRITE);
+		sector = thing->subsector->sector;
+		colormap = sector->extra_colormap;
+		if (sector->numlights)
+		{
+			const INT32 l = R_GetPlaneLight(sector, thing->z + thing->height, false);
+			if (!R_ThingIsFullBright((mobj_t *)thing))
+				light = min(*sector->lightlist[l].lightlevel, 255);
+			if (*sector->lightlist[l].extra_colormap)
+				colormap = *sector->lightlist[l].extra_colormap;
+		}
+		else if (!R_ThingIsFullBright((mobj_t *)thing))
+			light = min(sector->lightlevel, 255);
+
+#define RAINMATCH(r) ((r)->gpatch == gpatch && (r)->colormap == colormap && (r)->light == light \
+	&& (r)->trans == trans && (r)->blendmode == thing->blendmode)
+		if (last >= raingroups[rainset] && last < raingroups[rainset] + numraingroups[rainset] && RAINMATCH(last))
+			g = last;
+		else
+		{
+			for (i = 0; i < numraingroups[rainset]; i++)
+				if (RAINMATCH(&raingroups[rainset][i]))
+				{
+					g = &raingroups[rainset][i];
+					break;
+				}
+		}
+#undef RAINMATCH
+		if (!g)
+		{
+			if (numraingroups[rainset] == RAINGROUPS)
+				return false;
+			g = &raingroups[rainset][numraingroups[rainset]++];
+			g->gpatch = gpatch;
+			g->colormap = colormap;
+			g->light = light;
+			g->trans = trans;
+			g->blendmode = thing->blendmode;
+			g->count = 0;
+		}
+		last = g;
+
+		if (g->count == g->alloc)
+		{
+			const UINT32 want = g->alloc ? g->alloc * 2 : 256;
+			FOutVector *grown = realloc(g->verts, want * 4 * sizeof (FOutVector));
+			if (!grown)
+				return false;
+			g->verts = grown;
+			g->alloc = want;
+		}
+
+		left = FIXED_TO_FLOAT(spritecachedinfo[lumpoff].offset);
+		right = FIXED_TO_FLOAT(spritecachedinfo[lumpoff].width) - left;
+		if (sprframe->flip)
+		{
+			const float swap = left;
+			left = right;
+			right = swap;
+		}
+
+		// Same as HWR_RotateSpritePolyToAim
+		xtop = xbot = x;
+		ytop = ybot = y;
+		if (cv_glspritebillboarding.value)
+		{
+			xtop += top * gl_viewludcos * gl_viewcos;
+			ytop += top * gl_viewludcos * gl_viewsin;
+			xbot += bottom * gl_viewludcos * gl_viewcos;
+			ybot += bottom * gl_viewludcos * gl_viewsin;
+			top *= gl_viewludsin;
+			bottom *= gl_viewludsin;
+		}
+
+		// the view's right is (sin, -cos); the old path builds the sprite
+		// along viewangle + 90, whose cosine is -sin and sine is cos
+		v = &g->verts[g->count++ * 4];
+		v[0].x = xbot - left * gl_viewsin;
+		v[0].z = ybot + left * gl_viewcos;
+		v[1].x = xbot + right * gl_viewsin;
+		v[1].z = ybot - right * gl_viewcos;
+		v[2].x = xtop + right * gl_viewsin;
+		v[2].z = ytop - right * gl_viewcos;
+		v[3].x = xtop - left * gl_viewsin;
+		v[3].z = ytop + left * gl_viewcos;
+		v[0].y = v[1].y = z + bottom;
+		v[2].y = v[3].y = z + top;
+	}
+
+	// weather isn't networked, so drops only move when drawn
+	if (!(thing->precipflags & PCF_THUNK))
+	{
+		if (thing->precipflags & PCF_RAIN)
+			P_RainThinker(thing);
+		else
+			P_SnowThinker(thing);
+		thing->precipflags |= PCF_THUNK;
+	}
+	return true;
+}
+
+// Solid drops go before the other sprites, translucent ones after them
+static void HWR_DrawRain(boolean translucent)
+{
+	static UINT32 indices[RAINDRAW * 6];
+	const UINT64 tq = SPRT_NOW();
+	UINT32 i, j;
+
+	if (!indices[1])
+		for (i = 0; i < RAINDRAW; i++)
+		{
+			indices[i*6] = indices[i*6 + 3] = i*4;
+			indices[i*6 + 1] = i*4 + 1;
+			indices[i*6 + 2] = indices[i*6 + 4] = i*4 + 2;
+			indices[i*6 + 5] = i*4 + 3;
+		}
+
+	for (i = 0; i < numraingroups[rainset]; i++)
+	{
+		raingroup_t *g = &raingroups[rainset][i];
+		FSurfaceInfo Surf;
+		FBITFIELD blend;
+		INT32 shader = SHADER_NONE;
+		float s, t;
+
+		if (!g->count || (g->trans != 0) != translucent)
+			continue;
+
+		HWR_GetMappedPatch(g->gpatch, NULL);
+		s = ((GLPatch_t *)g->gpatch->hardware)->max_s;
+		t = ((GLPatch_t *)g->gpatch->hardware)->max_t;
+		for (j = 0; j < g->count; j++)
+		{
+			FOutVector *v = &g->verts[j * 4];
+			v[0].s = v[3].s = 0.0f;
+			v[1].s = v[2].s = s;
+			v[2].t = v[3].t = 0.0f;
+			v[0].t = v[1].t = t;
+		}
+
+		HWR_Lighting(&Surf, g->light, g->colormap);
+		if (g->trans)
+			blend = HWR_SurfaceBlend(AST_TRANSLUCENT, g->trans, &Surf);
+		else
+		{
+			Surf.PolyColor.s.alpha = 0xFF;
+			blend = HWR_GetBlendModeFlag(g->blendmode)|PF_Occlude;
+		}
+		if (HWR_UseShader())
+		{
+			shader = SHADER_SPRITE;
+			blend |= PF_ColorMapped;
+		}
+		HWD.pfnSetShader(shader != SHADER_NONE ? HWR_GetShaderFromTarget(shader) : shader);
+		for (j = 0; j < g->count; j += RAINDRAW)
+			HWD.pfnDrawIndexedTriangles(&Surf, &g->verts[j * 4], min(g->count - j, RAINDRAW) * 6,
+				blend|PF_Modulated, indices);
+		if (hwr_sprstats_on)
+			hwr_sprstats.precips += g->count;
+	}
+	SPRT_ADD(precip_us, tq);
+}
+#endif
+
 static void HWR_DrawSprites(void)
 {
 	UINT32 i;
@@ -5390,6 +5654,7 @@ static void HWR_DrawSprites(void)
 #ifdef __vita__
 	if (hwr_sprstats_on)
 		hwr_sprstats.frames++;
+	HWR_DrawRain(false);
 	for (i = 0; i < gl_visspritecount - gl_visspritebase; i++)
 #else
 	for (i = 0; i < gl_visspritecount; i++)
@@ -5469,6 +5734,9 @@ static void HWR_DrawSprites(void)
 		}
 	}
 	HWD.pfnSetSpecialState(HWD_SET_MODEL_LIGHTING, 0);
+#ifdef __vita__
+	HWR_DrawRain(true);
+#endif
 
 	// At the end of sprite drawing, draw shapes of linkdraw sprites to z-buffer, so they
 	// don't get drawn over by transparent surfaces.
@@ -5541,6 +5809,9 @@ static void HWR_AddSprites(sector_t *sec)
 		for (precipthing = sec->preciplist; precipthing; precipthing = precipthing->snext)
 		{
 			if (R_PrecipThingVisible(precipthing, limit_dist))
+#ifdef __vita__
+				if (!P_RainBatchOn() || !HWR_CollectRain(precipthing))
+#endif
 				HWR_ProjectPrecipitationSprite(precipthing);
 		}
 	}
@@ -6983,7 +7254,9 @@ void HWR_RenderPlayerView(INT32 viewnumber, player_t *player)
 			wallbase = numwalls;
 
 			PS_START_TIMING(ps_hw_skyboxtime);
+			rainset = 1;
 			HWR_RenderSkyboxView(viewnumber, player);
+			rainset = 0;
 			PS_STOP_TIMING(ps_hw_skyboxtime);
 
 			HWR_SwapBatches();

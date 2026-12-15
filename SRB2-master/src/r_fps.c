@@ -853,7 +853,14 @@ static void R_UpdateMobjInterpolatorRange(size_t start, size_t end, boolean skip
 	for (i = start; i < end; i++)
 	{
 		mobj_t *mobj = interpolated_mobjs[i];
+#ifdef __vita__
+		// Zone sleepers don't move: after a few resets there is nothing left to do
+		if (i + 8 < end)
+			__builtin_prefetch(interpolated_mobjs[i + 8]);
+		if (i + 4 < end && interpolated_mobjs[i + 4]->thinker.zonesleep < 3)
+#else
 		if (i + 4 < end)
+#endif
 		{
 			const mobj_t *ahead = interpolated_mobjs[i + 4];
 			const char *p;
@@ -862,6 +869,14 @@ static void R_UpdateMobjInterpolatorRange(size_t start, size_t end, boolean skip
 			__builtin_prefetch(&ahead->player);
 			__builtin_prefetch(&ahead->scale);
 		}
+#ifdef __vita__
+		if (mobj->thinker.zonesleep)
+		{
+			if (mobj->thinker.zonesleep >= 3)
+				continue;
+			mobj->thinker.zonesleep++;
+		}
+#endif
 		if (P_MobjWasRemoved(mobj) || (skipplayers && mobj->player))
 			continue;
 		R_ResetMobjInterpolationState(mobj);

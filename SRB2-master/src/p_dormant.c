@@ -221,6 +221,13 @@ boolean P_FlameFar(mobj_t *mo)
 // 3D models: queue their drawing on the render thread instead of making the
 // game wait for it (no visual change). Off = old behaviour.
 static consvar_t cv_modelqueue = CVAR_INIT("vitamodelqueue", "On", CV_SAVE, CV_OnOff, NULL);
+// Rain and snow drawn in groups. Off = old behaviour.
+static consvar_t cv_rainbatch = CVAR_INIT("vitarainbatch", "On", CV_SAVE, CV_OnOff, NULL);
+boolean P_RainBatchOn(void)
+{
+	return cv_rainbatch.value != 0;
+}
+
 boolean P_ModelQueueOn(void)
 {
 	return cv_modelqueue.value != 0;
@@ -301,8 +308,10 @@ static void DormantChanged(void)
 	dormant_forced = false;
 	P_DormantUpdate();
 }
+static consvar_t cv_fastskip;
 void P_DormantInit(void)
 {
+	CV_RegisterVar(&cv_fastskip);
 	CV_RegisterVar(&cv_dormant);
 	CV_RegisterVar(&cv_dormantdist);
 	CV_RegisterVar(&cv_dormantspikes);
@@ -317,6 +326,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_flamefar);
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_modelqueue);
+	CV_RegisterVar(&cv_rainbatch);
 	CV_RegisterVar(&cv_zoneradius);
 	CV_RegisterVar(&cv_zonedebug);
 	CV_RegisterVar(&cv_zonesections);
@@ -338,7 +348,9 @@ void P_DormantReset(void)
 }
 void P_DormantTouch(mobj_t *mo)
 {
-	if (!mo || (!p_dormant_active && !p_dormant_used) || levelloading) return;
+	if (!mo) return;
+	mo->thinker.zonesleep = 0;
+	if ((!p_dormant_active && !p_dormant_used) || levelloading) return;
 	if (mo->dormant_flags & DORMANT_ASLEEP) dormant_wakes++;
 	if (mo->dormant_flags & (DORMANT_ASLEEP|DORMANT_DIRTY)) mo->dormant_flags |= DORMANT_WAKE;
 	mo->dormant_flags &= ~DORMANT_ASLEEP;
@@ -457,8 +469,12 @@ static INT32 ZoneNearestPoint(fixed_t x, fixed_t y, fixed_t z, INT32 section, IN
 
 static INT32 ZoneSectionOf(mobj_t *mo)
 {
+	if ((mo->zone_flags & ZONE_HARD) && mo->zone_sect)
+		return mo->zone_sect - 1; // sleepers don't move
+	{
 	INT32 p = ZoneNearestPoint(mo->x, mo->y, mo->z + mo->height/2, -1, NULL);
 	return p < 0 ? -1 : zone_pts[p].section;
+	}
 }
 
 static int ZoneOrderCmp(const void *a, const void *b)
@@ -691,7 +707,10 @@ static boolean ZoneHardSleep(mobj_t *mo)
 	{
 		boolean sleep = ZoneShouldSleep(mo, hard);
 		if (sleep && !hard)
+		{
+			mo->zone_sect = (UINT8)(ZoneSectionOf(mo) + 1);
 			mo->zone_flags |= ZONE_HARD;
+		}
 		else if (!sleep && hard)
 		{
 			mo->zone_flags &= ~ZONE_HARD;
@@ -704,14 +723,29 @@ static boolean ZoneHardSleep(mobj_t *mo)
 	return hard;
 }
 
+// Skip sleepers straight from the object list. Off = old behaviour, where
+// every sleeping object is loaded and asked again each tic.
+static consvar_t cv_fastskip = CVAR_INIT("vitafastskip", "On", CV_SAVE, CV_OnOff, NULL);
+boolean P_ZoneFastSkip(void)
+{
+	return zone_on && cv_fastskip.value;
+}
+void P_ZoneAddSkipped(UINT32 n)
+{
+	zone_hard_now += n;
+}
+
 boolean P_DormantSkip(mobj_t *mo)
 {
 	if (zone_on && ZoneHardSleep(mo))
 	{
 		mo->dormant_flags |= DORMANT_ASLEEP|DORMANT_DIRTY;
 		p_dormant_used = true;
+		if (!mo->thinker.zonesleep)
+			mo->thinker.zonesleep = 1;
 		return true;
 	}
+	mo->thinker.zonesleep = 0;
 	if (mo->zone_flags & ZONE_HARD)
 	{
 		// Zones were switched off or the level changed state: wake normally.

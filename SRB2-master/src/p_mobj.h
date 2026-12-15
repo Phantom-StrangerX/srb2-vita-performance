@@ -424,6 +424,7 @@ typedef struct mobj_s
 	tic_t dormant_touch;
 	UINT32 sectorcheck_pass1; // Transient: P_CheckSector id whose first pass handled this thing
 	UINT8 zone_flags; // Transient: level-section hard sleep (p_dormant.c)
+	UINT8 zone_sect; // section + 1 while in hard sleep
 	tic_t zone_wake;  // Transient: tic it last woke from hard sleep
 
 	// WARNING: New fields must be added separately to savegame and Lua.

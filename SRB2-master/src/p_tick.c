@@ -227,6 +227,7 @@ void P_AddThinker(const thinklistnum_t n, thinker_t *thinker)
 
 	thinker->references = 0;    // killough 11/98: init reference counter to 0
 	thinker->cachable = n == THINK_MOBJ;
+	thinker->zonesleep = 0;
 	if (n == THINK_MOBJ) P_DormantTouch((mobj_t *)thinker);
 
 #ifdef PARANOIA
@@ -444,6 +445,11 @@ mobj_t *P_SetTarget2(mobj_t **mop, mobj_t *targ
 //
 static inline void P_RunThinkerList(size_t i)
 {
+#ifdef __vita__
+	const boolean zoneskip = i == THINK_MOBJ && P_ZoneFastSkip();
+	boolean skipped = false;
+	UINT32 numskipped = 0;
+#endif
 	PS_START_TIMING(ps_thlist_times[i]);
 	for (currentthinker = thlist[i].next; currentthinker != &thlist[i]; currentthinker = currentthinker->next)
 	{
@@ -451,6 +457,25 @@ static inline void P_RunThinkerList(size_t i)
 		I_Assert(currentthinker->function != NULL);
 #endif
 #ifdef __vita__
+		if (zoneskip)
+		{
+			// Same stagger as ZoneHardSleep: once every 8 tics the object's
+			// thinker runs and decides again whether to stay asleep.
+			if (currentthinker->zonesleep && ((leveltime + ((size_t)currentthinker >> 6)) & 7))
+			{
+				__builtin_prefetch(currentthinker->next);
+				numskipped++;
+				skipped = true;
+				continue;
+			}
+			if (skipped) // nobody prefetched this one
+			{
+				size_t ofs;
+				for (ofs = 32; ofs < sizeof (mobj_t); ofs += 32)
+					__builtin_prefetch((const char *)currentthinker + ofs);
+				skipped = false;
+			}
+		}
 		// The A9 stalls on every cache miss and mobjs are scattered over
 		// the heap; one thinker runs long enough to hide the next one's
 		// loads. PLD never faults, a stale pointer here is harmless.
@@ -475,6 +500,9 @@ static inline void P_RunThinkerList(size_t i)
 #endif
 		currentthinker->function(currentthinker);
 	}
+#ifdef __vita__
+	P_ZoneAddSkipped(numskipped);
+#endif
 	PS_STOP_TIMING(ps_thlist_times[i]);
 }
 
