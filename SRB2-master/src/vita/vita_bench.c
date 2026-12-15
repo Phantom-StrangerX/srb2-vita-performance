@@ -30,6 +30,7 @@
 #include "vita_prof.h"
 #include "../perf_count.h"
 #include "../hardware/hw_main.h"
+#include "../hardware/hw_md2.h"
 
 #define BENCH_RUN_US     10000000ULL
 #define BENCH_TIMEOUT_US 45000000ULL
@@ -358,6 +359,7 @@ static void Bench_StartSegment(UINT64 now)
 	VITA_FrameSegmentBegin();
 	P_DormantResetStats();
 	memset(&hwr_sprstats, 0, sizeof hwr_sprstats);
+	HWR_ModelWorkReset();
 	hwr_sprstats_on = spritestats;
 #ifdef SRB2_PERF_COUNT
 	if (counter)
@@ -380,6 +382,7 @@ static void Bench_EndSegment(void)
 
 	strlcpy(copy, label, sizeof copy);
 	VITA_FrameSegmentEnd(copy, out);
+	HWR_ModelWorkReport(out);
 	P_DormantReport(out);
 	{
 		struct mallinfo heap = mallinfo();

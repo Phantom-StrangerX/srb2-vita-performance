@@ -7507,6 +7507,7 @@ void HWR_PreloadLevel(void)
 {
 	const UINT64 start = VITA_FrameClock();
 	UINT64 t;
+	static UINT8 typeseen[(NUMMOBJTYPES + 7) / 8];
 	UINT8 *seen;
 	size_t i, j, k;
 	thinker_t *th;
@@ -7560,12 +7561,43 @@ void HWR_PreloadLevel(void)
 
 	hwr_preload.flatus = VITA_FrameClock() - t;
 
+	memset(typeseen, 0, sizeof typeseen);
 	seen = calloc(numsprites, 1);
 	if (seen)
 	{
 		for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
 			if (!th->removing && (size_t)((mobj_t *)th)->sprite < numsprites)
 				seen[((mobj_t *)th)->sprite] = 1;
+
+		// 2: not there yet, but something in the level can turn into it
+		for (th = thlist[THINK_MOBJ].next; th != &thlist[THINK_MOBJ]; th = th->next)
+		{
+			const mobjinfo_t *info;
+			size_t type;
+			if (th->removing)
+				continue;
+			type = ((mobj_t *)th)->type;
+			if (type >= NUMMOBJTYPES || (typeseen[type >> 3] & (1 << (type & 7))))
+				continue;
+			typeseen[type >> 3] |= 1 << (type & 7);
+			info = &mobjinfo[type];
+			{
+				const statenum_t from[] = {info->spawnstate, info->seestate, info->painstate, info->meleestate,
+					info->missilestate, info->deathstate, info->xdeathstate, info->raisestate};
+				for (j = 0; j < sizeof from / sizeof *from; j++)
+				{
+					statenum_t st = from[j];
+					for (k = 0; k < 24 && st > S_NULL && st < NUMSTATES; k++)
+					{
+						if ((size_t)states[st].sprite < numsprites && !seen[states[st].sprite])
+							seen[states[st].sprite] = 2;
+						if (states[st].nextstate == st)
+							break;
+						st = states[st].nextstate;
+					}
+				}
+			}
+		}
 		seen[SPR_PLAY] = seen[SPR_NULL] = 0;
 
 		for (i = 0; i < numsprites && HWR_PreloadRoom(); i++)
@@ -7587,6 +7619,8 @@ void HWR_PreloadLevel(void)
 				}
 				t = VITA_FrameClock();
 			}
+			if (seen[i] == 2) // models only, they are the slow ones
+				continue;
 			for (j = 0; j < sprites[i].numframes && HWR_PreloadRoom(); j++)
 			{
 				const spriteframe_t *sf = &sprites[i].spriteframes[j];

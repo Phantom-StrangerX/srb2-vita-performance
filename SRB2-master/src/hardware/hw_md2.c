@@ -88,11 +88,65 @@ static void md2_freeModel (model_t *model)
 #endif
 
 
+#ifdef __vita__
+extern UINT64 VITA_FrameClock(void);
+// What model work costs in the middle of play, for the benchmark report
+enum { MW_IMAGE, MW_BLENDIMAGE, MW_FILE, MW_BUFFERS, MW_RECOLOR, MW_KINDS };
+static const char *const mwnames[MW_KINDS] = {"image_file", "blend_file", "model_file", "buffers", "recolor"};
+#define MW_WORST 16
+static struct { UINT32 us; INT32 kind; tic_t tic; char name[32]; } mwworst[MW_WORST];
+static UINT32 mwcount[MW_KINDS];
+static UINT64 mwus[MW_KINDS];
+static const char *mwname = "";
+
+static void MW_Add(INT32 kind, const char *name, UINT64 since)
+{
+	const UINT32 us = (UINT32)(VITA_FrameClock() - since);
+	INT32 i = MW_WORST-1;
+
+	mwcount[kind]++;
+	mwus[kind] += us;
+	if (us <= mwworst[i].us)
+		return;
+	for (; i > 0 && us > mwworst[i-1].us; i--)
+		mwworst[i] = mwworst[i-1];
+	mwworst[i].us = us;
+	mwworst[i].kind = kind;
+	mwworst[i].tic = leveltime;
+	strlcpy(mwworst[i].name, name, sizeof mwworst[i].name);
+}
+
+void HWR_ModelWorkReset(void)
+{
+	memset(mwworst, 0, sizeof mwworst);
+	memset(mwcount, 0, sizeof mwcount);
+	memset(mwus, 0, sizeof mwus);
+}
+
+void HWR_ModelWorkReport(FILE *out)
+{
+	INT32 i;
+	fprintf(out, "ModelWork");
+	for (i = 0; i < MW_KINDS; i++)
+		fprintf(out, "|%s=%u (%u.%u ms)", mwnames[i], (unsigned)mwcount[i], (unsigned)(mwus[i] / 1000), (unsigned)(mwus[i] / 100 % 10));
+	fprintf(out, "\n");
+	for (i = 0; i < MW_WORST && mwworst[i].us; i++)
+		fprintf(out, "ModelSlow|%s|%s|ms=%u.%u|tic=%u\n", mwnames[mwworst[i].kind], mwworst[i].name,
+			(unsigned)(mwworst[i].us / 1000), (unsigned)(mwworst[i].us / 100 % 10), (unsigned)mwworst[i].tic);
+}
+#define MW_START const UINT64 mwstart = VITA_FrameClock();
+#define MW_END(kind, name) MW_Add(kind, name, mwstart);
+#else
+#define MW_START
+#define MW_END(kind, name)
+#endif
+
+
 //
 // load model
 //
 // Hurdler: the current path is the Legacy.exe path
-static model_t *md2_readModel(const char *filename)
+static model_t *md2_readModelReal(const char *filename)
 {
 	//Filename checking fixed ~Monster Iestyn and Golden
 	if (FIL_FileExists(va("%s"PATHSEP"%s", srb2home, filename)))
@@ -102,6 +156,15 @@ static model_t *md2_readModel(const char *filename)
 		return LoadModel(va("%s"PATHSEP"%s", srb2path, filename), PU_STATIC);
 
 	return NULL;
+}
+
+static model_t *md2_readModel(const char *filename)
+{
+	model_t *model;
+	MW_START
+	model = md2_readModelReal(filename);
+	MW_END(MW_FILE, filename)
+	return model;
 }
 
 static inline void md2_printModelInfo (model_t *model)
@@ -365,7 +428,7 @@ static GLTextureFormat_t PCX_Load(const char *filename, int *w, int *h,
 // -----------------+
 // md2_loadTexture  : Download a pcx or png texture for models
 // -----------------+
-static void md2_loadTexture(md2_t *model)
+static void md2_loadTextureReal(md2_t *model)
 {
 	patch_t *patch;
 	GLPatch_t *grPatch = NULL;
@@ -431,7 +494,7 @@ static void md2_loadTexture(md2_t *model)
 // -----------------+
 // md2_loadBlendTexture  : Download a pcx or png texture for blending MD2 models
 // -----------------+
-static void md2_loadBlendTexture(md2_t *model)
+static void md2_loadBlendTextureReal(md2_t *model)
 {
 	patch_t *patch;
 	GLPatch_t *grPatch = NULL;
@@ -482,6 +545,47 @@ static void md2_loadBlendTexture(md2_t *model)
 	HWD.pfnSetTexture(grPatch->mipmap); // We do need to do this so that it can be cleared and knows to recreate it when necessary
 
 	Z_Free(filename);
+}
+
+#ifdef __vita__
+// Every level load frees the patch header, and the missing file was then
+// looked for again, four failed opens on the memory card in mid-frame.
+static void md2_remakePatch(void **grpatch)
+{
+	patch_t *patch = *grpatch;
+	if (!patch)
+		*grpatch = patch = Patch_Create(0, 0);
+	if (!patch->hardware)
+		Patch_AllocateHardwarePatch(patch);
+}
+#endif
+
+static void md2_loadTexture(md2_t *model)
+{
+	MW_START
+#ifdef __vita__
+	if (model->notexturefile)
+	{
+		md2_remakePatch(&model->grpatch);
+		return;
+	}
+#endif
+	md2_loadTextureReal(model);
+	MW_END(MW_IMAGE, model->filename)
+}
+
+static void md2_loadBlendTexture(md2_t *model)
+{
+	MW_START
+#ifdef __vita__
+	if (model->noblendfile)
+	{
+		md2_remakePatch(&model->blendgrpatch);
+		return;
+	}
+#endif
+	md2_loadBlendTextureReal(model);
+	MW_END(MW_BLENDIMAGE, model->filename)
 }
 
 // Don't spam the console, or the OS with fopen requests!
@@ -1016,7 +1120,9 @@ static void HWR_GetBlendedTexture(patch_t *patch, patch_t *blendpatch, INT32 ski
 				if (memcmp(grMipmap->colormap->data, colormap, 256 * sizeof(UINT8)))
 				{
 					M_Memcpy(grMipmap->colormap->data, colormap, 256 * sizeof(UINT8));
+					MW_START
 					HWR_CreateBlendedTexture(patch, blendpatch, grMipmap, skinnum, color);
+					MW_END(MW_RECOLOR, mwname)
 					HWD.pfnUpdateTexture(grMipmap);
 				}
 				else
@@ -1044,7 +1150,11 @@ static void HWR_GetBlendedTexture(patch_t *patch, patch_t *blendpatch, INT32 ski
 	newMipmap->colormap->source = colormap;
 	M_Memcpy(newMipmap->colormap->data, colormap, 256 * sizeof(UINT8));
 
-	HWR_CreateBlendedTexture(patch, blendpatch, newMipmap, skinnum, color);
+	{
+		MW_START
+		HWR_CreateBlendedTexture(patch, blendpatch, newMipmap, skinnum, color);
+		MW_END(MW_RECOLOR, mwname)
+	}
 
 	HWD.pfnSetTexture(newMipmap);
 	Z_ChangeTag(newMipmap->data, PU_HWRMODELTEXTURE_UNLOCKED);
@@ -1496,7 +1606,11 @@ boolean HWR_DrawModel(gl_vissprite_t *spr)
 				// note down the max_s and max_t that end up in the VBO
 				md2->model->vbo_max_s = md2->model->max_s;
 				md2->model->vbo_max_t = md2->model->max_t;
-				HWD.pfnCreateModelVBOs(md2->model);
+				{
+					MW_START
+					HWD.pfnCreateModelVBOs(md2->model);
+					MW_END(MW_BUFFERS, md2->filename)
+				}
 			}
 			else
 			{
@@ -1542,6 +1656,9 @@ boolean HWR_DrawModel(gl_vissprite_t *spr)
 			}
 
 			// Translation or skin number found
+#ifdef __vita__
+			mwname = md2->filename;
+#endif
 			HWR_GetBlendedTexture(gpatch, blendgpatch, skinnum, spr->colormap, (skincolornum_t)spr->mobj->color);
 		}
 		else // Sprite
