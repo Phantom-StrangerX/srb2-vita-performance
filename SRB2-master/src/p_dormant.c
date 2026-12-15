@@ -137,29 +137,6 @@ boolean P_SpikeRide(mobj_t *mo)
 	return NoPlayerNear(mo, 1024*FRACUNIT);
 }
 
-// The Vita's CPU can't keep up with levels full of spikes and mines. Leave
-// some out at level load, in every level: vitathinspikes is how many of every
-// three to remove (0 = none, 1 = a third, 2 = two thirds). Single player
-// only: netplay and demos must match the PC game exactly.
-static CV_PossibleValue_t thin_thirds[] = {{0, "MIN"}, {2, "MAX"}, {0, NULL}};
-static consvar_t cv_thinout = CVAR_INIT("vitathinspikes", "2",
-	CV_SAVE, thin_thirds, NULL);
-
-boolean P_ThinOutMapThing(mapthing_t *mthing, mobjtype_t type)
-{
-	size_t idx;
-	if (type != MT_SPIKE && type != MT_BIGMINE)
-		return false;
-	if (!cv_thinout.value || DormantBlocked() || !mapthings)
-		return false;
-	if (mthing < mapthings || mthing >= mapthings + nummapthings)
-		return false;
-	idx = (size_t)(mthing - mapthings);
-	if (cv_thinout.value >= 2)
-		return (idx % 3) != 0; // keep one of every three
-	return (idx % 3) == 2;     // drop one of every three
-}
-
 // Crushclaws look for players every tic while they have no target, and in
 // complex levels that sight check is expensive. Looking every 4th tic delays
 // their reaction by at most 3 tics (under a tenth of a second).
@@ -340,7 +317,6 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_sectorskip);
 	CV_RegisterVar(&cv_minefast);
 	CV_RegisterVar(&cv_spikeride);
-	CV_RegisterVar(&cv_thinout);
 	CV_RegisterVar(&cv_aithrottle);
 	CV_RegisterVar(&cv_barrelsleep);
 	CV_RegisterVar(&cv_decorskip);
@@ -451,6 +427,7 @@ static boolean DormantEligible(mobj_t *mo)
 #define ZONE_HARD 1u
 #define ZONE_MAXPOINTS 64
 #define ZONE_HYST 512
+#define ZONE_SETTLE 10
 #define ZONE_MINAWAKE (3*TICRATE)
 
 static consvar_t cv_zones = CVAR_INIT("vitazones", "Off", CV_SAVE, CV_OnOff, NULL);
@@ -788,6 +765,8 @@ static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
 	aw_reason = AW_KIND;
 
 	// 1. Safety rules
+	if (leveltime < ZONE_SETTLE)
+		return false; // let everything drop to its floor or ceiling first
 	if (mo->player || mo->type >= MT_FIRSTFREESLOT || mo->thinker.removing
 		|| mo->health <= 0 || mo->fuse
 		|| (mo->flags & (MF_BOSS|MF_MISSILE)) || LUA_DormantHook(mo->type))
@@ -884,7 +863,7 @@ boolean P_DormantSkip(mobj_t *mo)
 {
 	if (zone_on && ZoneHardSleep(mo))
 	{
-		mo->dormant_flags |= DORMANT_ASLEEP|DORMANT_DIRTY;
+		mo->dormant_flags |= DORMANT_ASLEEP;
 		p_dormant_used = true;
 		if (!mo->thinker.zonesleep)
 			mo->thinker.zonesleep = 1;
@@ -900,12 +879,15 @@ boolean P_DormantSkip(mobj_t *mo)
 	if (p_dormant_active) dormant_checks++;
 	if (DormantEligible(mo))
 	{
-		mo->dormant_flags |= DORMANT_ASLEEP|DORMANT_DIRTY;
+		mo->dormant_flags |= DORMANT_ASLEEP;
 		p_dormant_used = true;
 		dormant_skips++;
 		return true;
 	}
 	P_DormantTouch(mo);
+	// Only when a moving sector was put off meanwhile (P_DormantClip). The
+	// height clip is not harmless otherwise: springs set into a platform, or
+	// packed together, get lifted on top of it.
 	if ((mo->dormant_flags & DORMANT_DIRTY) && !(mo->dormant_flags & DORMANT_REFRESH))
 	{
 		mo->dormant_flags = DORMANT_REFRESH;

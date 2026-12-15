@@ -4513,8 +4513,19 @@ static boolean PIT_ChangeSector(mobj_t *thing, boolean realcrush, boolean crunch
 
 void P_DormantRefresh(mobj_t *thing)
 {
+	const boolean carried = !(thing->eflags & MFE_VERTICALFLIP) && thing->z == thing->floorz
+		&& !(thing->flags & (MF_NOGRAVITY|MF_NOCLIPHEIGHT));
+	ffloor_t *rover = thing->floorrover;
+
+	// The platform it rests on may have moved a long way meanwhile. Put it
+	// back on top; the clip below only copes with small steps.
+	if (carried && rover && (rover->fofflags & FOF_EXISTS) && (rover->fofflags & FOF_SOLID))
+		thing->z = thing->floorz = P_GetFOFTopZ(thing, thing->subsector->sector, rover, thing->x, thing->y, NULL);
+
 	PC_CHECK(thing, thing->x, thing->y, PC_HEIGHT_SECOND);
 	if (P_MobjWasRemoved(thing)) return;
+	if (carried && !rover && !tmfloorrover && !tmfloorthing && tmfloorz > thing->floorz + thing->height)
+		thing->z = thing->floorz = tmfloorz - thing->height;
 	PIT_ChangeSector(thing, true, true);
 }
 

@@ -200,7 +200,7 @@ void VITA_BenchInit(void)
 		fprintf(out, "SRB2 Vita benchmark, %s, %d items, %u s per map, profile %s\n",
 			compdate, (int)numitems, (unsigned)(BENCH_RUN_US / 1000000), profile ? "on" : "off");
 		{
-			static const char *names[] = {"vitadormant", "dormantdist", "vitathinspikes",
+			static const char *names[] = {"vitadormant", "dormantdist", 
 				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar", "vitastaticfar",
 				"vitazones", "vitazoneradius", "vitazonesections", "vitazonelevel", "vitapreload", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
 			size_t n;

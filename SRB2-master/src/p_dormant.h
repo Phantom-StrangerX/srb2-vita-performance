@@ -28,7 +28,6 @@ void P_ZoneAddSkipped(UINT32 n);
 boolean P_MineFastActive(void);
 boolean P_MineFar(mobj_t *mo);
 boolean P_SpikeRide(mobj_t *mo);
-boolean P_ThinOutMapThing(mapthing_t *mthing, mobjtype_t type);
 boolean P_CrushclawLookNow(mobj_t *crab);
 boolean P_DecorSkipCheck(mobj_t *mo);
 boolean P_GuardLookNow(mobj_t *mo);
