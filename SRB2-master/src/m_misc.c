@@ -586,8 +586,13 @@ void M_FirstLoadConfig(void)
   *
   * \sa Command_SaveConfig_f
   */
+boolean vita_nosaveconfig = false; // set by benchmark runs that change settings
+
 void M_SaveConfig(const char *filename)
 {
+	if (vita_nosaveconfig)
+		return;
+
 	FILE *f;
 #ifdef __vita__
 	const char *requested = filename ? filename : configfile;

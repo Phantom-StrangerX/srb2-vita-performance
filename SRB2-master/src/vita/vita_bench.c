@@ -113,7 +113,11 @@ static void Bench_ParseLine(char *line)
 		stabilityseconds = (!*end && seconds >= 1800 && seconds <= 3600) ? (UINT32)seconds : 1;
 	}
 	else if (!strnicmp(s, "set ", 4))
+	{
+		extern boolean vita_nosaveconfig;
+		vita_nosaveconfig = true; // these settings are for this run only
 		COM_ImmedExecute(va("%s\n", Bench_Trim(s + 4))); // e.g. "set vitazones on"
+	}
 	else if (!strnicmp(s, "addon ", 6) && numaddons < 4)
 		strlcpy(addons[numaddons++], Bench_Trim(s + 6), sizeof addons[0]);
 	else if (!strnicmp(s, "demo ", 5) && numitems < BENCH_MAXITEMS)
@@ -195,7 +199,7 @@ void VITA_BenchInit(void)
 			compdate, (int)numitems, (unsigned)(BENCH_RUN_US / 1000000), profile ? "on" : "off");
 		{
 			static const char *names[] = {"vitadormant", "dormantdist", "vitathinspikes",
-				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar",
+				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar", "vitastaticfar",
 				"vitazones", "vitazoneradius", "vitazonesections", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
 			size_t n;
 			fprintf(out, "Settings:");
@@ -384,14 +388,14 @@ static void Bench_EndSegment(void)
 		fprintf(out, "Sprites|%s|frames=%llu|per_frame: sprites=%.0f shadows=%.0f split=%.0f plain=%.0f"
 			"|ms_per_frame: total=%.2f shadows=%.2f (of which shadow_z=%.2f) split_sprites=%.2f plain_sprites=%.2f"
 			" image_lookup=%.2f polygon_submit=%.2f linkdraw_finish=%.2f"
-			"|rain_or_snow: per_frame=%.0f ms_per_frame=%.2f|render_thread_waits: total=%llu ms_total=%.1f\n",
+			"|rain_or_snow: per_frame=%.0f ms_per_frame=%.2f|render_thread_waits: total=%llu ms_total=%.1f|lost_to_sprite_limit=%llu\n",
 			copy, (unsigned long long)s->frames,
 			s->sprites / f, s->shadows / f, s->splits / f, s->plains / f,
 			s->total_us / f / 1000.0, s->shadow_us / f / 1000.0, s->shadowz_us / f / 1000.0,
 			s->split_us / f / 1000.0, s->plain_us / f / 1000.0,
 			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0,
 			s->precips / f, s->precip_us / f / 1000.0,
-			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0);
+			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0, (unsigned long long)s->others);
 		{
 			// Which forced render-thread waits cost the most (vita_rthread.c line numbers)
 			INT32 k, j;

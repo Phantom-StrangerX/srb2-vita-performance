@@ -211,6 +211,27 @@ boolean P_GuardLookNow(mobj_t *mo)
 static consvar_t cv_flamefar = CVAR_INIT("vitaflamefar", "Off",
 	CV_SAVE, CV_OnOff, NULL);
 
+// Off by default: needs a playtest. Motionless springs, flame holders, spikes
+// and scenery hanging in the air redo a full collision check every tic. Far
+// from every player, do it every 8th tic instead.
+static consvar_t cv_staticfar = CVAR_INIT("vitastaticfar", "Off", CV_SAVE, CV_OnOff, NULL);
+boolean P_StaticFar(mobj_t *mo)
+{
+	if (!cv_staticfar.value || !((leveltime + ((size_t)mo >> 6)) & 7) || DormantBlocked())
+		return false;
+	if (mo->momx || mo->momy || mo->momz || mo->player || mo->fuse || mo->health <= 0
+		|| mo->scale != mo->destscale || mo->type >= MT_FIRSTFREESLOT
+		|| (mo->flags & (MF_ENEMY|MF_BOSS|MF_MISSILE|MF_PUSHABLE|MF_BOXICON))
+		|| (mo->info->flags & MF_PUSHABLE))
+		return false;
+	if (!(mo->flags & (MF_SPRING|MF_SCENERY)) && mo->type != MT_FLAMEHOLDER && mo->type != MT_SPIKE)
+		return false;
+	if (!(mo->flags & MF_NOGRAVITY)
+		&& ((mo->eflags & MFE_VERTICALFLIP) ? mo->z + mo->height != mo->ceilingz : mo->z != mo->floorz))
+		return false; // about to fall
+	return NoPlayerNear(mo, 1024*FRACUNIT);
+}
+
 boolean P_FlameFar(mobj_t *mo)
 {
 	if (!cv_flamefar.value || DormantBlocked() || mo->type != MT_FLAMEJETFLAMEB)
@@ -324,6 +345,7 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_decorskip);
 	CV_RegisterVar(&cv_guardthrottle);
 	CV_RegisterVar(&cv_flamefar);
+	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_modelqueue);
 	CV_RegisterVar(&cv_rainbatch);

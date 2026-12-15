@@ -3792,7 +3792,13 @@ static gl_vissprite_t *HWR_GetVisSprite(UINT32 num)
 static gl_vissprite_t *HWR_NewVisSprite(void)
 {
 	if (gl_visspritecount == MAXVISSPRITES)
+	{
+#ifdef __vita__
+		if (hwr_sprstats_on)
+			hwr_sprstats.others++;
+#endif
 		return &gl_overflowsprite;
+	}
 
 	return HWR_GetVisSprite(gl_visspritecount++);
 }

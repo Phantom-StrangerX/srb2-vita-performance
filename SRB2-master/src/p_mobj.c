@@ -10306,7 +10306,8 @@ void P_MobjThinker(mobj_t *mobj)
 	// always do the gravity bit now, that's simpler
 	VPROF_ENTER(VPROF_Z);
 	if ((mobj->type == MT_FLAMEJETFLAMEB && P_FlameFar(mobj))
-		|| (mobj->type == MT_BIGMINE && P_MineFar(mobj)))
+		|| (mobj->type == MT_BIGMINE && P_MineFar(mobj))
+		|| P_StaticFar(mobj))
 		; // handled above / idle, unmoving and far from every player
 	// BUT CheckPosition only if wasn't done before.
 	else if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
@@ -10538,6 +10539,8 @@ void P_SceneryThinker(mobj_t *mobj)
 		mobj->eflags &= ~(MFE_JUSTHITFLOOR|MFE_APPLYPMOMZ);
 		mobj->pmomz = 0;
 	}
+	else if (P_StaticFar(mobj))
+		; // motionless and far from every player: checked every 8th tic
 	// always do the gravity bit now, that's simpler
 	// BUT CheckPosition only if wasn't done before.
 	else if (!(mobj->eflags & MFE_ONGROUND) || mobj->momz
