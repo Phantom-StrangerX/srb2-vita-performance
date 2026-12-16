@@ -1016,6 +1016,7 @@ static void P_InitializeSector(sector_t *ss)
 	ss->lightlist = NULL;
 	ss->numlights = 0;
 	ss->moved = true;
+	ss->lightsig = 0;
 
 	ss->extra_colormap = NULL;
 

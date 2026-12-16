@@ -10173,6 +10173,7 @@ void P_MobjThinker(mobj_t *mobj)
 	I_Assert(!P_MobjWasRemoved(mobj));
 
 	if (P_DORMANT_SKIP(mobj)) return;
+	if (P_LavafallWait(mobj)) return;
 
 	if (mobj->flags & MF_NOTHINK)
 		return;
@@ -10286,16 +10287,7 @@ void P_MobjThinker(mobj_t *mobj)
 	I_Assert(mobj != NULL);
 	I_Assert(!P_MobjWasRemoved(mobj));
 
-	if (P_FlameFar(mobj))
-	{
-		// Far from every player: fly straight, no collision checks.
-		P_UnsetThingPosition(mobj);
-		mobj->x += mobj->momx;
-		mobj->y += mobj->momy;
-		mobj->z += mobj->momz;
-		P_SetThingPosition(mobj);
-	}
-	else if (mobj->momx || mobj->momy || (mobj->flags2 & MF2_SKULLFLY))
+	if (mobj->momx || mobj->momy || (mobj->flags2 & MF2_SKULLFLY))
 	{
 		VPROF_ENTER(VPROF_XY);
 		P_XYMovement(mobj);
@@ -10305,8 +10297,7 @@ void P_MobjThinker(mobj_t *mobj)
 
 	// always do the gravity bit now, that's simpler
 	VPROF_ENTER(VPROF_Z);
-	if ((mobj->type == MT_FLAMEJETFLAMEB && P_FlameFar(mobj))
-		|| (mobj->type == MT_BIGMINE && P_MineFar(mobj))
+	if ((mobj->type == MT_BIGMINE && P_MineFar(mobj))
 		|| P_StaticFar(mobj))
 		; // handled above / idle, unmoving and far from every player
 	// BUT CheckPosition only if wasn't done before.

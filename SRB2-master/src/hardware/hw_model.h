@@ -111,6 +111,10 @@ typedef struct model_s
 	// If they are not same as max_s and max_t, then the VBO won't be used.
 	float vbo_max_s;
 	float vbo_max_t;
+
+	// Furthest any vertex of any frame gets from the model's origin, in the
+	// units the model is drawn in before its scale is applied
+	float radius;
 } model_t;
 
 extern int numModels;

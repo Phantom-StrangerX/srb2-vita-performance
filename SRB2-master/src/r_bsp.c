@@ -1128,6 +1128,40 @@ static void R_Subsector(size_t num)
 	}
 }
 
+// Called before a light list is rewritten, for renderers reading it elsewhere
+void (*r_lightlistsync)(void) = NULL;
+
+static inline UINT32 SigAdd(UINT32 sig, UINT32 value)
+{
+	return (sig ^ value) * 16777619u;
+}
+
+static UINT32 SigSlope(UINT32 sig, const pslope_t *slope)
+{
+	sig = SigAdd(sig, (UINT32)(size_t)slope);
+	if (!slope)
+		return sig;
+	sig = SigAdd(SigAdd(SigAdd(sig, slope->o.x), slope->o.y), slope->o.z);
+	return SigAdd(SigAdd(SigAdd(sig, slope->d.x), slope->d.y), slope->zdelta);
+}
+
+// Sums up everything R_Prep3DFloors reads. The "moved" flag of the sectors
+// that control 3D floors is set when the level loads and never cleared, so
+// going by it rebuilt every list, for every piece of the sector, every frame.
+static UINT32 R_LightListSig(const sector_t *sector)
+{
+	const ffloor_t *rover;
+	UINT32 sig = SigSlope(SigAdd(2166136261u, sector->ceilingheight), sector->c_slope);
+
+	for (rover = sector->ffloors; rover; rover = rover->next)
+	{
+		sig = SigAdd(SigAdd(SigAdd(sig, rover->fofflags), *rover->topheight), *rover->bottomheight);
+		sig = SigSlope(SigSlope(sig, *rover->t_slope), *rover->b_slope);
+		sig = SigAdd(sig, (UINT32)(size_t)rover->toplightlevel);
+	}
+	return sig ? sig : 1;
+}
+
 void R_CheckSectorLightLists(sector_t *sector, sector_t *fakeflat, INT32 *floorlightlevel, INT32 *ceilinglightlevel, extracolormap_t **floorcolormap, extracolormap_t **ceilingcolormap)
 {
 	// Check and prep all 3D floors. Set the sector floor/ceiling light levels and colormaps.
@@ -1136,24 +1170,14 @@ void R_CheckSectorLightLists(sector_t *sector, sector_t *fakeflat, INT32 *floorl
 		fixed_t floorcenterz   = P_GetSectorFloorZAt  (fakeflat, fakeflat->soundorg.x, fakeflat->soundorg.y);
 		fixed_t ceilingcenterz = P_GetSectorCeilingZAt(fakeflat, fakeflat->soundorg.x, fakeflat->soundorg.y);
 
-		boolean anyMoved = fakeflat->moved;
+		// A fake flat is a passing copy, and the list points into it
+		const UINT32 sig = (fakeflat == sector) ? R_LightListSig(sector) : 0;
 
-		if (anyMoved == false)
+		if (fakeflat->moved || !sig || sig != sector->lightsig || !sector->lightlist)
 		{
-			for (ffloor_t *rover = fakeflat->ffloors; rover; rover = rover->next)
-			{
-				sector_t *controlSec = &sectors[rover->secnum];
-
-				if (controlSec->moved == true)
-				{
-					anyMoved = true;
-					break;
-				}
-			}
-		}
-
-		if (anyMoved == true)
-		{
+			if (r_lightlistsync)
+				r_lightlistsync();
+			sector->lightsig = sig;
 			fakeflat->numlights = sector->numlights = 0;
 			R_Prep3DFloors(fakeflat);
 			sector->lightlist = fakeflat->lightlist;

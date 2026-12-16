@@ -166,7 +166,18 @@ boolean P_DecorSkipCheck(mobj_t *mo)
 		case MT_WAVINGFLAGSEG2:
 		case MT_BOXSPARKLE:
 		case MT_TUBEWAYPOINT:
-			return true;
+		// Hangs from the ceiling, never moves and can't touch anything: only
+		// the lava it drops does, and that keeps all its checks.
+		// Its first checks do count: they settle how high it hangs.
+		case MT_LAVAFALL:
+		// Invisible marker Pterabytes circle around; passes through objects.
+		case MT_PTERABYTEWAYPOINT:
+			return leveltime > 2*TICRATE;
+		// These only ever move up and down here, and the one thing their check
+		// can touch is a player. Their movement and timing go on as usual.
+		case MT_PUMA:
+		case MT_PYREFLY:
+			return leveltime > 2*TICRATE && NoPlayerNear(mo, 1024*FRACUNIT);
 		default:
 			return false;
 	}
@@ -183,9 +194,8 @@ boolean P_GuardLookNow(mobj_t *mo)
 	return ((leveltime + ((size_t)mo >> 6)) & 3) == 0;
 }
 
-// Group B (off by default): flame jet fire far from every player just flies
-// in a straight line without collision checks.
-static consvar_t cv_flamefar = CVAR_INIT("vitaflamefar", "Off",
+// Lavafalls far from every player: see P_LavafallWait.
+static consvar_t cv_farfire = CVAR_INIT("vitafarfire", "On",
 	CV_SAVE, CV_OnOff, NULL);
 
 // Off by default: needs a playtest. Motionless springs, flame holders, spikes
@@ -209,11 +219,29 @@ boolean P_StaticFar(mobj_t *mo)
 	return NoPlayerNear(mo, 1024*FRACUNIT);
 }
 
-boolean P_FlameFar(mobj_t *mo)
+// Lavafalls only do anything when a player is within 3200 (A_LavafallRocks,
+// A_LavafallLava); further off all that changes is their timers. All three of
+// their states repeat themselves, so counting down keeps the exact rhythm. The
+// tic that moves them on to the next state takes the normal path.
+boolean P_LavafallWait(mobj_t *mo)
 {
-	if (!cv_flamefar.value || DormantBlocked() || mo->type != MT_FLAMEJETFLAMEB)
+	INT32 i;
+	if (mo->type != MT_LAVAFALL || !cv_farfire.value || DormantBlocked() || mo->fuse <= 1
+		|| leveltime <= 2*TICRATE
+		|| mo->momx || mo->momy || mo->momz || mo->scale != mo->destscale || mo->tics < 1
+		|| mo->state < &states[S_LAVAFALL_DORMANT] || mo->state > &states[S_LAVAFALL_SHOOT]
+		|| mo->state->nextstate != (statenum_t)(mo->state - states) || mo->state->tics < 1
+		|| LUA_DormantHook(mo->type))
 		return false;
-	return NoPlayerNear(mo, 2048*FRACUNIT);
+	// Exactly the actions' own test, down to overflowing on very wide levels
+	for (i = 0; i < MAXPLAYERS; ++i)
+		if (playeringame[i] && players[i].mo
+			&& P_AproxDistance(mo->x - players[i].mo->x, mo->y - players[i].mo->y) < mo->info->speed)
+			return false;
+	mo->fuse--;
+	if (--mo->tics < 1)
+		mo->tics = mo->state->tics;
+	return true;
 }
 
 // 3D models: queue their drawing on the render thread instead of making the
@@ -325,7 +353,7 @@ void P_DormantInit(void)
 		extern consvar_t cv_sonicstop; // p_user.c
 		CV_RegisterVar(&cv_sonicstop);
 	}
-	CV_RegisterVar(&cv_flamefar);
+	CV_RegisterVar(&cv_farfire);
 	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_zonelevel);
@@ -375,6 +403,29 @@ static boolean DormantNear(mobj_t *mo, mobj_t *view)
 	reach = (INT64)cv_dormantdist.value * scale + mo->radius + view->radius;
 	return llabs((INT64)mo->x - view->x) <= reach && llabs((INT64)mo->y - view->y) <= reach;
 }
+// Short-lived effects (dust, sparks, fire trails) count down through their
+// states and then remove themselves. Put to sleep far from the player they
+// never got there: Red Volcano's pumas kept leaving new trails on top of the
+// frozen ones, thousands of them, all of them drawn.
+static boolean DormantExpiring(mobj_t *mo)
+{
+	const state_t *st = mo->state;
+	INT32 i;
+	if (!st || mo->tics == -1)
+		return false;
+	for (i = 0; i < 24; i++) // longer than this: a loop, or no hurry
+	{
+		if (st->nextstate == S_NULL)
+			return true;
+		if ((unsigned)st->nextstate >= NUMSTATES)
+			return false;
+		st = &states[st->nextstate];
+		if (st == mo->state || st->tics == -1)
+			return false;
+	}
+	return false;
+}
+
 static boolean DormantEligible(mobj_t *mo)
 {
 	INT32 i;
@@ -402,7 +453,7 @@ static boolean DormantEligible(mobj_t *mo)
 		&& llabs((INT64)mo->y - camera.y) <= reach) return false;
 	if (splitscreen && camera2.chase && llabs((INT64)mo->x - camera2.x) <= reach
 		&& llabs((INT64)mo->y - camera2.y) <= reach) return false;
-	return true;
+	return !DormantExpiring(mo);
 }
 
 // ---------------------------------------------------------------------------
@@ -769,7 +820,8 @@ static boolean ZoneShouldSleep(mobj_t *mo, boolean hard)
 		return false; // let everything drop to its floor or ceiling first
 	if (mo->player || mo->type >= MT_FIRSTFREESLOT || mo->thinker.removing
 		|| mo->health <= 0 || mo->fuse
-		|| (mo->flags & (MF_BOSS|MF_MISSILE)) || LUA_DormantHook(mo->type))
+		|| (mo->flags & (MF_BOSS|MF_MISSILE)) || LUA_DormantHook(mo->type)
+		|| DormantExpiring(mo))
 		return false;
 	aw_reason = AW_RECENT;
 	if (mo->zone_wake && leveltime - mo->zone_wake < ZONE_MINAWAKE)

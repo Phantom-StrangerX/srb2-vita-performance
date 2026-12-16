@@ -2831,7 +2831,7 @@ static void CreateModelVBO(mesh_t *mesh, mdlframe_t *frame)
 
 static void CreateModelVBOTiny(mesh_t *mesh, tinyframe_t *frame)
 {
-	int bufferSize = sizeof(vbotiny_t)*mesh->numTriangles * 3;
+	int bufferSize = sizeof(vbotiny_t)*mesh->numVertices;
 	vbotiny_t *buffer = (vbotiny_t*)malloc(bufferSize);
 	vbotiny_t *bufPtr = buffer;
 

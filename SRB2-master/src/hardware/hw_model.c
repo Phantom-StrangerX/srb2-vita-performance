@@ -141,6 +141,104 @@ tag_t *GetTagByName(model_t *model, char *name, int frame)
 }
 
 //
+// MergeTinyMeshes
+//
+// Many models come in several pieces. The renderer draws all of them with the
+// same texture, colour and position, yet every piece costs a draw call of its
+// own. Join them, in their original order, so the result looks the same.
+//
+static void MergeTinyMeshes(model_t *model, int ztag)
+{
+	int i, j, numverts = 0, numtris = 0;
+	const int numframes = model->numMeshes > 0 ? model->meshes[0].numFrames : 0;
+	mesh_t *merged;
+
+	if (model->numMeshes < 2)
+		return;
+
+	for (i = 0; i < model->numMeshes; i++)
+	{
+		const mesh_t *mesh = &model->meshes[i];
+		if (!mesh->tinyframes || !mesh->indices || !mesh->uvs || mesh->numFrames != numframes)
+			return;
+		for (j = 0; j < mesh->numTriangles * 3; j++)
+			if (mesh->indices[j] >= mesh->numVertices)
+				return; // broken file: leave it as it is
+		numverts += mesh->numVertices;
+		numtris += mesh->numTriangles;
+	}
+	if (numverts > UINT16_MAX)
+		return; // indices are 16-bit
+
+	merged = (mesh_t*)Z_Calloc(sizeof(mesh_t), ztag, 0);
+	merged->numVertices = numverts;
+	merged->numTriangles = numtris;
+	merged->numFrames = numframes;
+	merged->uvs = (float*)Z_Malloc(sizeof(float)*2*numverts, ztag, 0);
+	merged->indices = (unsigned short*)Z_Malloc(sizeof(unsigned short)*3*numtris, ztag, 0);
+	merged->tinyframes = (tinyframe_t*)Z_Calloc(sizeof(tinyframe_t)*numframes, ztag, 0);
+	for (j = 0; j < numframes; j++)
+	{
+		merged->tinyframes[j].material = model->meshes[0].tinyframes[j].material;
+		merged->tinyframes[j].vertices = (short*)Z_Malloc(sizeof(short)*3*numverts, ztag, 0);
+		merged->tinyframes[j].normals = (char*)Z_Malloc(sizeof(char)*3*numverts, ztag, 0);
+	}
+
+	numverts = numtris = 0;
+	for (i = 0; i < model->numMeshes; i++)
+	{
+		mesh_t *mesh = &model->meshes[i];
+
+		M_Memcpy(&merged->uvs[2*numverts], mesh->uvs, sizeof(float)*2*mesh->numVertices);
+		for (j = 0; j < mesh->numTriangles * 3; j++)
+			merged->indices[3*numtris + j] = (unsigned short)(mesh->indices[j] + numverts);
+		for (j = 0; j < numframes; j++)
+		{
+			M_Memcpy(&merged->tinyframes[j].vertices[3*numverts], mesh->tinyframes[j].vertices, sizeof(short)*3*mesh->numVertices);
+			M_Memcpy(&merged->tinyframes[j].normals[3*numverts], mesh->tinyframes[j].normals, sizeof(char)*3*mesh->numVertices);
+			Z_Free(mesh->tinyframes[j].vertices);
+			Z_Free(mesh->tinyframes[j].normals);
+		}
+		numverts += mesh->numVertices;
+		numtris += mesh->numTriangles;
+		Z_Free(mesh->tinyframes);
+		Z_Free(mesh->indices);
+		Z_Free(mesh->uvs);
+	}
+
+	Z_Free(model->meshes);
+	model->meshes = merged;
+	model->numMeshes = 1;
+}
+
+static float ModelRadius(const model_t *model)
+{
+	float best = 0.0f;
+	int i, j, k;
+
+	for (i = 0; i < model->numMeshes; i++)
+	{
+		const mesh_t *mesh = &model->meshes[i];
+		for (j = 0; j < mesh->numFrames; j++)
+		{
+			if (mesh->tinyframes)
+			{
+				const short *v = mesh->tinyframes[j].vertices;
+				for (k = 0; k < mesh->numVertices; k++, v += 3)
+					best = max(best, ((float)v[0]*v[0] + (float)v[1]*v[1] + (float)v[2]*v[2]) / (64.0f*64.0f));
+			}
+			else if (mesh->frames)
+			{
+				const float *v = mesh->frames[j].vertices;
+				for (k = 0; k < mesh->numTriangles * 3; k++, v += 3)
+					best = max(best, v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+			}
+		}
+	}
+	return sqrtf(best) * 0.5f; // the renderer halves the scale
+}
+
+//
 // LoadModel
 //
 // Load a model and convert it to the internal format.
@@ -194,6 +292,8 @@ model_t *LoadModel(const char *filename, int ztag)
 	}
 
 	Optimize(model);
+	MergeTinyMeshes(model, ztag);
+	model->radius = ModelRadius(model);
 	GeneratePolygonNormals(model, ztag);
 	LoadModelSprite2(model);
 	if (!model->spr2frames)

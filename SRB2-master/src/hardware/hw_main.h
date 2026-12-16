@@ -24,7 +24,7 @@
 
 typedef struct
 {
-	UINT64 frames, sprites, shadows, splits, plains, precips, others;
+	UINT64 frames, sprites, shadows, splits, plains, precips, others, offscreen, toofar;
 	UINT64 precip_us, other_us, rtwait_n, rtwait_us, rtwait_insprites_n, rtwait_insprites_us;
 	UINT32 rtwait_line_n[1024];
 	UINT64 rtwait_line_us[1024];

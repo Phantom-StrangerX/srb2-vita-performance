@@ -514,6 +514,7 @@ typedef struct sector_s
 	lightlist_t *lightlist;
 	INT32 numlights;
 	boolean moved;
+	UINT32 lightsig; // what the light list was built from, see R_LightListSig
 
 	// per-sector colormaps!
 	extracolormap_t *extra_colormap;

@@ -31,7 +31,7 @@ boolean P_SpikeRide(mobj_t *mo);
 boolean P_CrushclawLookNow(mobj_t *crab);
 boolean P_DecorSkipCheck(mobj_t *mo);
 boolean P_GuardLookNow(mobj_t *mo);
-boolean P_FlameFar(mobj_t *mo);
+boolean P_LavafallWait(mobj_t *mo);
 boolean P_StaticFar(mobj_t *mo);
 void P_DormantRefresh(mobj_t *);
 boolean LUA_DormantHook(mobjtype_t);

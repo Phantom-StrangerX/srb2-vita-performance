@@ -201,7 +201,7 @@ void VITA_BenchInit(void)
 			compdate, (int)numitems, (unsigned)(BENCH_RUN_US / 1000000), profile ? "on" : "off");
 		{
 			static const char *names[] = {"vitadormant", "dormantdist", 
-				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitaflamefar", "vitastaticfar",
+				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitafarfire", "vitastaticfar",
 				"vitazones", "vitazoneradius", "vitazonesections", "vitazonelevel", "vitapreload", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
 			size_t n;
 			fprintf(out, "Settings:");
@@ -404,14 +404,14 @@ static void Bench_EndSegment(void)
 		fprintf(out, "Sprites|%s|frames=%llu|per_frame: sprites=%.0f shadows=%.0f split=%.0f plain=%.0f"
 			"|ms_per_frame: total=%.2f shadows=%.2f (of which shadow_z=%.2f) split_sprites=%.2f plain_sprites=%.2f"
 			" image_lookup=%.2f polygon_submit=%.2f linkdraw_finish=%.2f"
-			"|rain_or_snow: per_frame=%.0f ms_per_frame=%.2f|render_thread_waits: total=%llu ms_total=%.1f|lost_to_sprite_limit=%llu\n",
+			"|rain_or_snow: per_frame=%.0f ms_per_frame=%.2f|render_thread_waits: total=%llu ms_total=%.1f|lost_to_sprite_limit=%llu|skipped_out_of_view=%.0f|skipped_beyond_fog=%.0f\n",
 			copy, (unsigned long long)s->frames,
 			s->sprites / f, s->shadows / f, s->splits / f, s->plains / f,
 			s->total_us / f / 1000.0, s->shadow_us / f / 1000.0, s->shadowz_us / f / 1000.0,
 			s->split_us / f / 1000.0, s->plain_us / f / 1000.0,
 			s->mapped_us / f / 1000.0, s->poly_us / f / 1000.0, s->linkfinish_us / f / 1000.0,
 			s->precips / f, s->precip_us / f / 1000.0,
-			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0, (unsigned long long)s->others);
+			(unsigned long long)s->rtwait_n, s->rtwait_us / 1000.0, (unsigned long long)s->others, s->offscreen / f, s->toofar / f);
 		{
 			// Which forced render-thread waits cost the most (vita_rthread.c line numbers)
 			INT32 k, j;

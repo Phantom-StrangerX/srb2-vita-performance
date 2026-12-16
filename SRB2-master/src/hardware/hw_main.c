@@ -2387,16 +2387,7 @@ static void HWR_QueueTransparentFloor(levelflat_t *levelflat, extrasubsector_t *
 // to the worker may still read, so let the worker catch up first
 static void HWR_CheckLightLists(sector_t *sector, sector_t *fakeflat, INT32 *floorlightlevel, INT32 *ceilinglightlevel, extracolormap_t **floorcolormap, extracolormap_t **ceilingcolormap)
 {
-	if (hwgenactive && fakeflat->ffloors)
-	{
-		boolean moved = fakeflat->moved;
-		ffloor_t *rover;
-
-		for (rover = fakeflat->ffloors; rover && !moved; rover = rover->next)
-			moved = sectors[rover->secnum].moved;
-		if (moved)
-			HWR_GenSync();
-	}
+	r_lightlistsync = HWR_GenSync;
 	R_CheckSectorLightLists(sector, fakeflat, floorlightlevel, ceilinglightlevel, floorcolormap, ceilingcolormap);
 }
 #endif
@@ -2746,7 +2737,7 @@ static boolean HWR_SkyVisible(extrasubsector_t *xsub, sector_t *sec, INT32 dir)
 	static float dists[256];
 	pslope_t *slope = dir > 0 ? sec->c_slope : sec->f_slope;
 	polyvertex_t *pts;
-	float k = CLIPWINOPEN;
+	float k = CLIPWINOPEN, reach = 0.0f, floorneed;
 	angle_t ref, a;
 	INT32 lo = 0, hi = 0, i, n;
 
@@ -2765,6 +2756,7 @@ static boolean HWR_SkyVisible(extrasubsector_t *xsub, sector_t *sec, INT32 dir)
 		const float h = (FixedToFloat(P_GetZAt(slope, x, y, dir > 0 ? sec->ceilingheight : sec->floorheight)) - gl_viewz) * dir;
 
 		dists[i] = sqrtf(dx*dx + dy*dy);
+		reach = max(reach, dists[i]);
 		k = min(k, h);
 		lo = min(lo, off);
 		hi = max(hi, off);
@@ -2772,6 +2764,10 @@ static boolean HWR_SkyVisible(extrasubsector_t *xsub, sector_t *sec, INT32 dir)
 	// the viewer is over the plane
 	if ((UINT32)(hi - lo) >= ANGLE_180)
 		return true;
+
+	// No slice can need less than the farthest corner does: settles most of
+	// them without working out where the slice leaves the plane
+	floorneed = k > 0.0f ? k / (reach * 1.05f + 1.0f) : -CLIPWINOPEN;
 
 	// per slice, the shallowest slope still reaching the sky is toward the
 	// plane's farthest point within it, unless the plane is on the other side
@@ -2784,7 +2780,7 @@ static boolean HWR_SkyVisible(extrasubsector_t *xsub, sector_t *sec, INT32 dir)
 		const angle_t e = last ? ref + hi : bend;
 		const float top = dir > 0 ? gl_wintop[b] : -gl_winbottom[b];
 
-		if (gl_wintop[b] >= gl_winbottom[b])
+		if (gl_wintop[b] >= gl_winbottom[b] && top >= floorneed)
 		{
 			float need = -CLIPWINOPEN;
 
@@ -5768,6 +5764,10 @@ static void HWR_DrawSprites(void)
 // During BSP traversal, this adds sprites by sector.
 // --------------------------------------------------------------------------
 static UINT8 sectorlight;
+#ifdef __vita__
+// Skip things that can't be seen: see HWR_AddSprites and HWR_ThingOffscreen
+static consvar_t cv_glthingculling = CVAR_INIT ("gr_thingculling", "On", 0, CV_OnOff, NULL);
+#endif
 static void HWR_AddSprites(sector_t *sec)
 {
 	mobj_t *thing;
@@ -5796,8 +5796,27 @@ static void HWR_AddSprites(sector_t *sec)
 	// If a limit exists, handle things a tiny bit different.
 	limit_dist = (fixed_t)(cv_drawdist.value) << FRACBITS;
 	hoop_limit_dist = (fixed_t)(cv_drawdist_nights.value) << FRACBITS;
+#ifdef __vita__
+	// gr_farclip stops drawing the level at that distance, where the fog has
+	// covered everything. A big sector still listed all its things, right
+	// across the map. Leave a wide margin for the size of the thing.
+	const INT64 farthings = (gl_farclipsq && cv_glfarfog.value && cv_glthingculling.value)
+		? (INT64)(cv_glfarclip.value + 1024) * (cv_glfarclip.value + 1024) : 0;
+#endif
 	for (thing = sec->thinglist; thing; thing = thing->snext)
 	{
+#ifdef __vita__
+		if (farthings)
+		{
+			const INT64 dx = ((INT64)thing->x - viewx) >> FRACBITS, dy = ((INT64)thing->y - viewy) >> FRACBITS;
+			if (dx*dx + dy*dy > farthings)
+			{
+				if (hwr_sprstats_on)
+					hwr_sprstats.toofar++;
+				continue;
+			}
+		}
+#endif
 		if (cv_fullvisibility.value || R_ThingWithinDist(thing, limit_dist, hoop_limit_dist))
 		{
 			if (R_ThingVisible(thing))
@@ -5828,6 +5847,86 @@ static void HWR_AddSprites(sector_t *sec)
 //  Generates a vissprite for a thing if it might be visible.
 // --------------------------------------------------------------------------
 // BP why not use xtoviexangle/viewangletox like in bsp ?....
+#ifdef __vita__
+// How far any of a sprite's images reaches from its object, before scaling
+static float HWR_SpriteReach(spritenum_t sprite)
+{
+	static float reach[NUMSPRITES];
+	static UINT16 wads;
+	const spritedef_t *def = &sprites[sprite];
+	float best = 0.0f;
+	size_t i, j;
+
+	if (wads != numwadfiles) // new files can replace sprites
+	{
+		memset(reach, 0, sizeof reach);
+		wads = numwadfiles;
+	}
+	if (reach[sprite] > 0.0f)
+		return reach[sprite];
+
+	for (i = 0; i < def->numframes; i++)
+		for (j = 0; j < 16; j++)
+		{
+			const size_t l = def->spriteframes[i].lumpid[j];
+			float w, h;
+			if (l >= numspritelumps)
+				continue;
+			w = fabsf(FIXED_TO_FLOAT(spritecachedinfo[l].width)) + fabsf(FIXED_TO_FLOAT(spritecachedinfo[l].offset));
+			h = fabsf(FIXED_TO_FLOAT(spritecachedinfo[l].height)) + fabsf(FIXED_TO_FLOAT(spritecachedinfo[l].topoffset));
+			best = max(best, w + h);
+		}
+	reach[sprite] = best + 1.0f;
+	return reach[sprite];
+}
+
+// Sectors add all their things to the view, on screen or not, and things with
+// a 3D model are not even dropped when they are behind the camera. TRUE if no
+// part of this thing, its model or its shadow can be in view.
+static boolean HWR_ThingOffscreen(mobj_t *thing, const interpmobjstate_t *interp)
+{
+	float dx, dy, tz, side, scale, reach, lo, hi, depth;
+
+	// Leave alone whatever is drawn together with, or placed by, another thing
+	if (!gl_vfrustum || atransform.flip || !cv_glthingculling.value
+		|| thing->player || thing->sprite == SPR_PLAY || thing->skin || thing->type == MT_OVERLAY
+		|| (thing->flags2 & MF2_LINKDRAW) || (thing->renderflags & RF_SHADOWEFFECTS)
+		|| (unsigned)thing->sprite >= NUMSPRITES)
+		return false;
+
+	scale = FIXED_TO_FLOAT(interp->scale) * max(1.0f, max(FIXED_TO_FLOAT(interp->spritexscale), FIXED_TO_FLOAT(interp->spriteyscale)));
+	reach = HWR_SpriteReach(thing->sprite);
+	if (cv_glmodels.value && md2_models[thing->sprite].found && md2_models[thing->sprite].scale >= 0.0f)
+	{
+		const md2_t *md2 = &md2_models[thing->sprite];
+		// Not loaded yet: its size is unknown, so assume it is huge
+		const float r = md2->model ? md2->model->radius * md2->scale : 1024.0f;
+		reach = max(reach, r + fabsf(md2->offset));
+	}
+	reach += fabsf(FIXED_TO_FLOAT(interp->spritexoffset)) + fabsf(FIXED_TO_FLOAT(interp->spriteyoffset));
+	reach = reach * scale + FIXED_TO_FLOAT(interp->height) + 2.0f * FIXED_TO_FLOAT(interp->radius) + 48.0f;
+
+	dx = FIXED_TO_FLOAT(interp->x) - gl_viewx;
+	dy = FIXED_TO_FLOAT(interp->y) - gl_viewy;
+	tz = dx * gl_viewcos + dy * gl_viewsin;
+	side = fabsf(dx * gl_viewsin - dy * gl_viewcos);
+
+	// The shadow can be far below the thing; looking up or down, that changes
+	// how deep in the view it is
+	lo = hi = FIXED_TO_FLOAT(interp->z) - gl_viewz;
+	if (thing->shadowscale)
+	{
+		lo = min(lo, FIXED_TO_FLOAT(thing->floorz) - gl_viewz);
+		hi = max(hi, FIXED_TO_FLOAT(thing->ceilingz) - gl_viewz);
+	}
+	depth = tz * gl_viewludsin - (gl_viewludcos < 0.0f ? hi : lo) * gl_viewludcos;
+
+	if (depth < -reach)
+		return true;
+	return side > max(depth, 0.0f) / gl_fovlud * 1.05f + reach * sqrtf(1.0f + 1.0f / (gl_fovlud * gl_fovlud));
+}
+#endif
+
 static void HWR_ProjectSprite(mobj_t *thing)
 {
 	gl_vissprite_t *vis;
@@ -5906,6 +6005,15 @@ static void HWR_ProjectSprite(mobj_t *thing)
 
 	if (interp.spritexscale < 1 || interp.spriteyscale < 1)
 		return;
+
+#ifdef __vita__
+	if (HWR_ThingOffscreen(thing, &interp))
+	{
+		if (hwr_sprstats_on)
+			hwr_sprstats.offscreen++;
+		return;
+	}
+#endif
 
 	this_scale = FIXED_TO_FLOAT(interp.scale);
 	spritexscale = FIXED_TO_FLOAT(interp.spritexscale);
@@ -7825,6 +7933,7 @@ void HWR_AddCommands(void)
 #ifdef __vita__
 	CV_RegisterVar(&cv_glfarclip);
 	CV_RegisterVar(&cv_glculling);
+	CV_RegisterVar(&cv_glthingculling);
 	CV_RegisterVar(&cv_glfarfog);
 #endif
 
