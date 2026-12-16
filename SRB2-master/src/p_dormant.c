@@ -457,12 +457,12 @@ static boolean DormantEligible(mobj_t *mo)
 }
 
 // ---------------------------------------------------------------------------
-// Level sections ("zones"), off by default (vitazones).
+// Level sections ("zones"), on by default (vitazones).
 //
-// Each level is split into three sections along its route: the player start
+// Each level is split into sections (three or more) along its route: the player start
 // and the star posts, in star post order. Every object belongs to the section
 // of the route point nearest to it. Only the player's section runs; objects in
-// the other two go into hard sleep (no thinking at all), with these overrides,
+// the others go into hard sleep (no thinking at all), with these overrides,
 // highest priority first:
 //   1. Safety: players, bosses, missiles, dying things, things on a timer,
 //      enemies chasing a player, non-enemies that are moving, anything a

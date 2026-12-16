@@ -1,21 +1,42 @@
-# Sonic Robo Blast 2 for PS Vita: Performance Edition 1.0
+# Sonic Robo Blast 2 for PS Vita: Performance Edition
 
-**This is a modified version of [KiddRwxSsj's SRB2 Vita port](https://github.com/KiddRwxSsj/srb2-vita), based on its version 0.5.1 (commit 0b2853c). The changes listed here were made between 13 and 16 December 2026.** It is not made or endorsed by KiddRwxSsj, Sonic Team Junior or SEGA. Please report problems with this version to whoever published it, not to them.
+A faster version of [**KiddRwxSsj's SRB2 port for the PS Vita**](https://github.com/KiddRwxSsj/srb2-vita), based on its version 0.5.1.
 
-What is different from 0.5.1:
+<p align="center">
+  <img src="screenshots/livearea-preview.png" alt="Home screen artwork" width="600">
+</p>
 
-- **Zones.** Larger levels are split into sections along the star posts. Objects in sections you are not in, or far away from you, are put to sleep until you come near. Enemies that are already chasing you, bosses, missiles and objects added by mods stay awake (`vitazones`, on). The section size is chosen per level (`vitazonesections`, `vitazonelevel`, `vitazoneradius`).
-- **Nearer sleep distance.** 1024 instead of 4096 (`vitasleepdist`, which replaces `dormantdist`). Static spikes sleep too.
-- **Less repeated logic.** Mines, spikes riding on moving floors, scenery, crushing floors, Crushclaws and far away lavafalls skip checks whose result cannot matter.
-- **Lighting lists** of 3D floors are rebuilt only when something in them changed, instead of every frame.
-- **Drawing.** Rain and snow are drawn in groups, objects out of view are skipped (`gr_thingculling`), and the sky check stops early.
-- **3D models.** Models made of several pieces are joined, drawn on the render thread (`vitamodelqueue`) and loaded before the level starts.
-- **Level preloading** of textures, sprites and models (`vitapreload`), and a texture memory leak fixed.
-- **Sonic-Stop**, the one gameplay addition. Circle brakes on the ground and does a ground pound in the air. Turn it off under Options > Player 1 Controls (`sonicstop`). It does nothing in netgames.
+**[Download](../../releases/latest)** · **[Detailed list of optimizations](OPTIMIZATIONS.md)** · **[The original port](https://github.com/KiddRwxSsj/srb2-vita)**
 
-No level objects were removed or moved. Sleeping is off in netgames and demos, and zones are also off in split screen.
+## Credit where it is due
 
-The rest of this file is the original README. Its benchmark table was measured on the original 0.5.1, not on this version, and where it mentions `dormantdist` this version uses `vitasleepdist`.
+**The port is KiddRwxSsj's work.** Bringing SRB2 to the Vita, the vitaGL renderer, the render thread, the controls, the first sleeping objects and the benchmark that made this version possible are all theirs. If you enjoy this, please star [the original repository](https://github.com/KiddRwxSsj/srb2-vita) too.
+
+| Who | What |
+| --- | --- |
+| [Sonic Team Junior](https://www.srb2.org/) | Sonic Robo Blast 2 |
+| [KiddRwxSsj](https://github.com/KiddRwxSsj/srb2-vita) and contributors | The PS Vita port |
+| [Rinnegatamante](https://github.com/Rinnegatamante/vitaGL) | vitaGL |
+| Phantom-StrangerX | Performance Edition: direction and testing on a real Vita |
+| Claude (Anthropic) | Wrote the code changes of the Performance Edition |
+
+This is an unofficial modified version, not made or endorsed by KiddRwxSsj, Sonic Team Junior or SEGA. **Please report problems with it [here](../../issues), not to them.** KiddRwxSsj is welcome to take anything from it for the original.
+
+## What is different
+
+Large levels are split into sections whose objects sleep until you come near, repeated work in game logic and lighting is gone, 3D models and weather are cheaper to draw, and levels load their graphics before you start. No level object was removed or moved. Circle is a new brake and ground pound, which you can turn off. See the [detailed list](OPTIMIZATIONS.md).
+
+## Install
+
+1. Install the `.vpk` from [Releases](../../releases/latest) with VitaShell. It uses the same app ID as the original (`SRBV00001`), so it replaces it and keeps your saves.
+2. New players also need `libshacccg.suprx` in `ur0:data/`, and the game data: download `SRB2-v2215-Full.zip` from the [official 2.2.15 release](https://github.com/STJr/SRB2/releases/tag/SRB2_release_2.2.15) and copy `srb2.pk3`, `zones.pk3`, `characters.pk3`, `music.pk3`, `models.dat` and the `models` folder into `ux0:data/srb2/`.
+3. For 60 FPS, touch the top right corner of the screen during play and set the FPS limit to 60.
+
+## License
+
+GNU General Public License v2, like SRB2 and the original port (see [`SRB2-master/LICENSE`](SRB2-master/LICENSE)). SRB2 is © Sonic Team Junior. The files changed since 0.5.1 were changed between 13 and 16 December 2026; the commit history shows each one. Sonic the Hedgehog and related characters are trademarks of SEGA. This is a free fan project.
+
+The rest of this page is the original README by KiddRwxSsj. Its benchmark table was measured on 0.5.1, not on this version, and where it mentions `dormantdist` this version uses `vitasleepdist`.
 
 ---
 
