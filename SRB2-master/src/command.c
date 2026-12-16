@@ -685,6 +685,18 @@ static void COM_ExecuteString(char *ptext)
 	// check cvars
 	// Hurdler: added at Ebola's request ;)
 	// (don't flood the console in software mode with bad gl_xxx command)
+#ifdef __vita__
+	{
+		// Settings that older versions saved and this one no longer has: don't
+		// complain about them while an old config.cfg is read.
+		static const char *const retired[] = {"dormantdist", "vitazonedebug",
+			"vitaawakelog", "vitaflamefar", "vitathinout", "vitathinspikes"};
+		size_t i;
+		for (i = 0; i < sizeof retired / sizeof *retired; i++)
+			if (!stricmp(com_argv[0], retired[i]))
+				return;
+	}
+#endif
 	if (!CV_Command() && (con_destlines || dedicated))
 		CONS_Printf(M_GetText("Unknown command '%s'\n"), COM_Argv(0));
 }

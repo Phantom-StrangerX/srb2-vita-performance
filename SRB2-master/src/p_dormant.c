@@ -18,7 +18,7 @@
 #include <math.h>
 
 // Zone state (defined with the zone code below).
-static consvar_t cv_zones, cv_zoneradius, cv_zonedebug, cv_zonesections;
+static consvar_t cv_zones, cv_zoneradius, cv_zonelog, cv_zonesections;
 static INT32 zone_sections = 3;
 static boolean zone_built, zone_ok, zone_on;
 static INT32 zone_npts, zone_player;
@@ -43,7 +43,8 @@ static CV_PossibleValue_t dormant_distance[] = {{512, "MIN"}, {16384, "MAX"}, {0
 #endif
 static consvar_t cv_dormant = CVAR_INIT("vitadormant", DORMANT_DEFAULT,
 	CV_SAVE|CV_CALL, CV_OnOff, DormantChanged);
-static consvar_t cv_dormantdist = CVAR_INIT("dormantdist", "1024",
+// Not called dormantdist any more: 0.5.1 saved its 4096 in every config.
+static consvar_t cv_dormantdist = CVAR_INIT("vitasleepdist", "1024",
 	CV_SAVE, dormant_distance, NULL);
 // Static (non-timed) spikes and stalagmites are solid, which normally keeps
 // them awake forever. They never move or think on their own, so they may sleep
@@ -334,7 +335,7 @@ static void DormantChanged(void)
 	dormant_forced = false;
 	P_DormantUpdate();
 }
-static consvar_t cv_fastskip, cv_zonelevel, cv_awakelog;
+static consvar_t cv_fastskip, cv_zonelevel;
 extern consvar_t cv_chasesleep; // also in m_menu.c
 void P_DormantInit(void)
 {
@@ -358,11 +359,10 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_zonelevel);
 	CV_RegisterVar(&cv_chasesleep);
-	CV_RegisterVar(&cv_awakelog);
 	CV_RegisterVar(&cv_modelqueue);
 	CV_RegisterVar(&cv_rainbatch);
 	CV_RegisterVar(&cv_zoneradius);
-	CV_RegisterVar(&cv_zonedebug);
+	CV_RegisterVar(&cv_zonelog);
 	CV_RegisterVar(&cv_zonesections);
 }
 void P_DormantResetStats(void)
@@ -481,10 +481,12 @@ static boolean DormantEligible(mobj_t *mo)
 #define ZONE_SETTLE 10
 #define ZONE_MINAWAKE (3*TICRATE)
 
-static consvar_t cv_zones = CVAR_INIT("vitazones", "Off", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_zones = CVAR_INIT("vitazones", "On", CV_SAVE, CV_OnOff, NULL);
 static CV_PossibleValue_t zone_radius_cons[] = {{1024, "MIN"}, {16384, "MAX"}, {0, NULL}};
 static consvar_t cv_zoneradius = CVAR_INIT("vitazoneradius", "3072", CV_SAVE, zone_radius_cons, NULL);
-static consvar_t cv_zonedebug = CVAR_INIT("vitazonedebug", "On", CV_SAVE, CV_OnOff, NULL);
+// Testing aid: notes about sections and sleepers in the log file. Never on
+// screen, off by default and not saved.
+static consvar_t cv_zonelog = CVAR_INIT("vitazonelog", "Off", 0, CV_OnOff, NULL);
 // Sections per level: 0 = Auto (one per ~800 objects, 3 to 6), or a fixed
 // 3 to 8. Never more than the level has route points.
 static CV_PossibleValue_t zone_sections_cons[] = {{0, "MIN"}, {8, "MAX"}, {0, NULL}};
@@ -575,8 +577,8 @@ static void ZoneBuild(void)
 
 	if ((maptol & TOL_NIGHTS) || G_IsSpecialStage(gamemap))
 	{
-		if (cv_zonedebug.value)
-			CONS_Printf("Zones: off for this level (NiGHTS / special stage)\n");
+		if (cv_zonelog.value)
+			I_OutputMsg("Zones: off for this level (NiGHTS / special stage)\n");
 		return;
 	}
 
@@ -618,8 +620,8 @@ static void ZoneBuild(void)
 	zone_big = nobjs >= ZONE_BIGLEVEL;
 	if (nuniq < 3)
 	{
-		if (cv_zonedebug.value)
-			CONS_Printf("Zones: off for this level (only %d route points)\n", nuniq);
+		if (cv_zonelog.value)
+			I_OutputMsg("Zones: off for this level (only %d route points)\n", nuniq);
 		zone_npts = 0;
 		return;
 	}
@@ -643,8 +645,8 @@ static void ZoneBuild(void)
 		zone_pts[i].section = (UINT8)((j * zone_sections) / nuniq);
 	}
 	zone_ok = true;
-	if (cv_zonedebug.value)
-		CONS_Printf("Zones: on, %d objects, %d route points split into %d sections\n", nobjs, nuniq, zone_sections);
+	if (cv_zonelog.value)
+		I_OutputMsg("Zones: on, %d objects, %d route points split into %d sections\n", nobjs, nuniq, zone_sections);
 }
 
 // Called once per tic before thinkers run.
@@ -692,14 +694,14 @@ static void ZoneUpdate(void)
 	zone_tics++;
 	zone_hard_total += zone_hard_last;
 
-	if (cv_zonedebug.value && zone_announce && leveltime == zone_announce)
+	if (cv_zonelog.value && zone_announce && leveltime == zone_announce)
 	{
-		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
+		I_OutputMsg("Zones: section %d of %d, %u objects in hard sleep\n",
 			zone_player + 1, zone_sections, zone_hard_last);
 		zone_announce = 0;
 	}
-	if (leveltime == 3*TICRATE && cv_zonedebug.value)
-		CONS_Printf("Zones: section %d of %d, %u objects in hard sleep\n",
+	if (leveltime == 3*TICRATE && cv_zonelog.value)
+		I_OutputMsg("Zones: section %d of %d, %u objects in hard sleep\n",
 			zone_player + 1, zone_sections, zone_hard_last);
 }
 
@@ -742,7 +744,6 @@ consvar_t cv_chasesleep = CVAR_INIT("vitachasesleep", "Off", CV_SAVE, CV_OnOff, 
 
 // Census: what stays awake, and why. Counted while the objects are re-decided
 // anyway, so it needs no pass of its own. One log line every 10 seconds.
-static consvar_t cv_awakelog = CVAR_INIT("vitaawakelog", "On", CV_SAVE, CV_OnOff, NULL);
 enum { AW_KIND, AW_RECENT, AW_CHASE, AW_MOVING, AW_REFPLAYER, AW_REFLIVE, AW_NEAR, AW_REASONS };
 static const char *const aw_names[AW_REASONS] = {"kind", "just_woken", "chasing", "moving", "tied_to_player", "tied_to_live", "near"};
 static INT32 aw_reason;
@@ -780,7 +781,7 @@ static void AwakeLog(void)
 		AwakeReset();
 	if (leveltime - aw_start < 10*TICRATE)
 		return;
-	if (cv_awakelog.value && rounds)
+	if (cv_zonelog.value && rounds)
 	{
 		len = snprintf(line, sizeof line, "Awake: section %d, asleep %u, touched_per_tic %u | all", zone_player + 1, zone_hard_last,
 			aw_touched / (UINT32)(leveltime - aw_start));
@@ -880,7 +881,7 @@ static boolean ZoneHardSleep(mobj_t *mo)
 	if (((leveltime + ((size_t)mo >> 6)) & 7) == 0)
 	{
 		boolean sleep = ZoneShouldSleep(mo, hard);
-		if (!sleep && cv_awakelog.value)
+		if (!sleep && cv_zonelog.value)
 			AwakeCount(mo);
 		if (sleep && !hard)
 		{

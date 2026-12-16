@@ -1,3 +1,24 @@
+# Sonic Robo Blast 2 for PS Vita: Performance Edition 1.0
+
+**This is a modified version of [KiddRwxSsj's SRB2 Vita port](https://github.com/KiddRwxSsj/srb2-vita), based on its version 0.5.1 (commit 0b2853c). The changes listed here were made between 13 and 16 December 2026.** It is not made or endorsed by KiddRwxSsj, Sonic Team Junior or SEGA. Please report problems with this version to whoever published it, not to them.
+
+What is different from 0.5.1:
+
+- **Zones.** Larger levels are split into sections along the star posts. Objects in sections you are not in, or far away from you, are put to sleep until you come near. Enemies that are already chasing you, bosses, missiles and objects added by mods stay awake (`vitazones`, on). The section size is chosen per level (`vitazonesections`, `vitazonelevel`, `vitazoneradius`).
+- **Nearer sleep distance.** 1024 instead of 4096 (`vitasleepdist`, which replaces `dormantdist`). Static spikes sleep too.
+- **Less repeated logic.** Mines, spikes riding on moving floors, scenery, crushing floors, Crushclaws and far away lavafalls skip checks whose result cannot matter.
+- **Lighting lists** of 3D floors are rebuilt only when something in them changed, instead of every frame.
+- **Drawing.** Rain and snow are drawn in groups, objects out of view are skipped (`gr_thingculling`), and the sky check stops early.
+- **3D models.** Models made of several pieces are joined, drawn on the render thread (`vitamodelqueue`) and loaded before the level starts.
+- **Level preloading** of textures, sprites and models (`vitapreload`), and a texture memory leak fixed.
+- **Sonic-Stop**, the one gameplay addition. Circle brakes on the ground and does a ground pound in the air. Turn it off under Options > Player 1 Controls (`sonicstop`). It does nothing in netgames.
+
+No level objects were removed or moved. Sleeping is off in netgames and demos, and zones are also off in split screen.
+
+The rest of this file is the original README. Its benchmark table was measured on the original 0.5.1, not on this version, and where it mentions `dormantdist` this version uses `vitasleepdist`.
+
+---
+
 # Sonic Robo Blast 2 for PS Vita
 
 This is a port of [Sonic Robo Blast 2](https://www.srb2.org/) v2.2.15 to the PlayStation Vita. It uses SRB2's own OpenGL renderer running on top of [vitaGL](https://github.com/Rinnegatamante/vitaGL). Menus, levels, saves, music and sound all work on real hardware, and most of the effort went into getting it to run at a playable frame rate.
