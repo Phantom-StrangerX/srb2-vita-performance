@@ -37,7 +37,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(SRB2_COMP_REVISION "${SRB2_VERSION}")
-set(SRB2_COMP_BRANCH "vita Performance Edition 1.1")
+set(SRB2_COMP_BRANCH "vita Performance Edition 1.1.1")
 set(SRB2_COMP_NOTE "PS Vita")
 set(SRB2_COMP_OPTIMIZED 1)
 configure_file("${SRB2_SRC}/config.h.in" "${CMAKE_CURRENT_BINARY_DIR}/config.h")

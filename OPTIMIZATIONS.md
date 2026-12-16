@@ -103,6 +103,13 @@ both at Full (Vita3K, at the start of each level). Levels full of spikes gain th
   Turn it off under Options > Player 1 Controls. It does nothing in netgames.
 - New home screen icon, background and start button.
 
+## Fixed in 1.1.1: speed settings stuck off
+
+The speed settings without a menu entry were saved in `config.cfg`. Early builds had section sleep
+(`vitazones`) off and saved that, and closing the game during a title screen demo could save all sleeping
+as off. Every later version then kept it off without showing it, which made Deep Sea take two to three times as
+long in game logic (Vita3K). These settings are no longer saved, and old saved values are ignored.
+
 ## Off by default
 
 These can change how the game plays and have not been tested enough:
@@ -117,7 +124,8 @@ These can change how the game plays and have not been tested enough:
 ## If something looks wrong
 
 Type the setting's name and `off` in the console, for example `vitazones off`. `vitadormant off`
-turns off all sleeping. The changes without a name in this list (11, 13, 15, 17, 19 to 21) have no switch.
+turns off all sleeping. Since 1.1.1 these last until you close the game; put the line in `autoexec.cfg` to
+keep it. The changes without a name in this list (11, 13, 15, 17, 19 to 21) have no switch.
 
 ## How it was checked
 

@@ -11,6 +11,7 @@
 
 extern boolean p_dormant_active, p_dormant_used;
 void P_DormantInit(void);
+void P_DormantAfterConfig(void);
 void P_DormantUpdate(void);
 void P_DormantTic(void);
 extern void (*P_TicHook)(void); // run once inside the next game tic, then cleared

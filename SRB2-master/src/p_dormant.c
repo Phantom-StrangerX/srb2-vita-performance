@@ -43,24 +43,24 @@ static CV_PossibleValue_t dormant_distance[] = {{512, "MIN"}, {16384, "MAX"}, {0
 #define DORMANT_DEFAULT "Off"
 #endif
 static consvar_t cv_dormant = CVAR_INIT("vitadormant", DORMANT_DEFAULT,
-	CV_SAVE|CV_CALL, CV_OnOff, DormantChanged);
+	CV_CALL, CV_OnOff, DormantChanged);
 // Not called dormantdist any more: 0.5.1 saved its 4096 in every config.
 static consvar_t cv_dormantdist = CVAR_INIT("vitasleepdist", "1024",
-	CV_SAVE, dormant_distance, NULL);
+	0, dormant_distance, NULL);
 // Static (non-timed) spikes and stalagmites are solid, which normally keeps
 // them awake forever. They never move or think on their own, so they may sleep
 // too: they stay in the blockmap, so anything that bumps into them still
 // collides and wakes them (PIT_CheckThing calls P_DormantTouch).
 static consvar_t cv_dormantspikes = CVAR_INIT("vitadormantspikes", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 // Skip the repeated real pass of moving sectors for uncrushable things.
 static consvar_t cv_sectorskip = CVAR_INIT("vitasectorskip", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 // Big mines: skip relinking on bob, and skip Z movement/collision checks
 // while idle and far from every player (they only notice players at 224).
 static consvar_t cv_minefast = CVAR_INIT("vitaminefast", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 #define MINE_FAR_DIST (1024*FRACUNIT)
 
 static boolean DormantBlocked(void);
@@ -96,7 +96,7 @@ boolean P_MineFar(mobj_t *mo)
 
 // Spikes riding moving floors: see P_SceneryThinker.
 static consvar_t cv_spikeride = CVAR_INIT("vitaspikeride", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 static boolean NoPlayerNear(mobj_t *mo, fixed_t dist)
 {
@@ -143,7 +143,7 @@ boolean P_SpikeRide(mobj_t *mo)
 // complex levels that sight check is expensive. Looking every 4th tic delays
 // their reaction by at most 3 tics (under a tenth of a second).
 static consvar_t cv_aithrottle = CVAR_INIT("vitaaithrottle", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 boolean P_CrushclawLookNow(mobj_t *crab)
 {
@@ -156,7 +156,7 @@ boolean P_CrushclawLookNow(mobj_t *crab)
 // markers can't touch anything and ignore floor height, yet run a collision
 // check every tic whose only result is a floorz/ceilingz they never use.
 static consvar_t cv_decorskip = CVAR_INIT("vitadecorskip", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 boolean P_DecorSkipCheck(mobj_t *mo)
 {
@@ -187,7 +187,7 @@ boolean P_DecorSkipCheck(mobj_t *mo)
 
 // Group B (off by default): Egg Guards look for players every 4th tic.
 static consvar_t cv_guardthrottle = CVAR_INIT("vitaguardthrottle", "Off",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 boolean P_GuardLookNow(mobj_t *mo)
 {
@@ -198,12 +198,12 @@ boolean P_GuardLookNow(mobj_t *mo)
 
 // Lavafalls far from every player: see P_LavafallWait.
 static consvar_t cv_farfire = CVAR_INIT("vitafarfire", "On",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 // Off by default: needs a playtest. Motionless springs, flame holders, spikes
 // and scenery hanging in the air redo a full collision check every tic. Far
 // from every player, do it every 8th tic instead.
-static consvar_t cv_staticfar = CVAR_INIT("vitastaticfar", "Off", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_staticfar = CVAR_INIT("vitastaticfar", "Off", 0, CV_OnOff, NULL);
 boolean P_StaticFar(mobj_t *mo)
 {
 	if (!cv_staticfar.value || !((leveltime + ((size_t)mo >> 6)) & 7) || DormantBlocked())
@@ -251,7 +251,7 @@ boolean P_LavafallWait(mobj_t *mo)
 // Pop-up spikes between two moves: all that happens each tic is their timer
 // counting down. Do just that. The tic that moves them, and the moving frames
 // themselves, take the normal path, so the rhythm is exactly the same.
-static consvar_t cv_spikewait = CVAR_INIT("vitaspikewait", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_spikewait = CVAR_INIT("vitaspikewait", "On", 0, CV_OnOff, NULL);
 boolean P_PopSpikeWait(mobj_t *mo)
 {
 	if ((mo->type != MT_SPIKE && mo->type != MT_WALLSPIKE) || !cv_spikewait.value
@@ -286,7 +286,7 @@ boolean P_PopSpikeWait(mobj_t *mo)
 // every one of them a full collision check, which also counted as a touch, so
 // they never slept. All that comes of it is that they follow the platform: do
 // just that. The full check is made up for when a player gets near.
-static consvar_t cv_spikefar = CVAR_INIT("vitaspikefar", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_spikefar = CVAR_INIT("vitaspikefar", "On", 0, CV_OnOff, NULL);
 static boolean P_SpikeRideFar(mobj_t *mo)
 {
 	const boolean flip = (mo->eflags & MFE_VERTICALFLIP) != 0;
@@ -353,9 +353,9 @@ boolean P_LeaveOutMapThing(const mapthing_t *mthing, mobjtype_t type)
 
 // 3D models: queue their drawing on the render thread instead of making the
 // game wait for it (no visual change). Off = old behaviour.
-static consvar_t cv_modelqueue = CVAR_INIT("vitamodelqueue", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_modelqueue = CVAR_INIT("vitamodelqueue", "On", 0, CV_OnOff, NULL);
 // Rain and snow drawn in groups. Off = old behaviour.
-static consvar_t cv_rainbatch = CVAR_INIT("vitarainbatch", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_rainbatch = CVAR_INIT("vitarainbatch", "On", 0, CV_OnOff, NULL);
 boolean P_RainBatchOn(void)
 {
 	return cv_rainbatch.value != 0;
@@ -375,7 +375,7 @@ boolean P_SectorSkipActive(void)
 // run pushable physics every tic. Let idle ones far from players sleep; a
 // touch, damage or a moving sector wakes them.
 static consvar_t cv_barrelsleep = CVAR_INIT("vitabarrelsleep", "Off",
-	CV_SAVE, CV_OnOff, NULL);
+	0, CV_OnOff, NULL);
 
 static boolean DormantBarrelOK(mobj_t *mo)
 {
@@ -474,6 +474,50 @@ void P_DormantInit(void)
 	CV_RegisterVar(&cv_zoneradius);
 	CV_RegisterVar(&cv_zonelog);
 	CV_RegisterVar(&cv_zonesections);
+}
+// Every setting below is a speed up that is meant to be on (or a size that goes
+// with it), and none is in a menu. They used to be saved: quitting around a
+// title screen demo, which forces sleeping off, saved it as off for good, and
+// configs from early builds kept section sleep off. So they are not saved any
+// more, and what an old config.cfg says about them is undone here. The console
+// and autoexec.cfg, which runs later, still work.
+void P_DormantAfterConfig(void)
+{
+	static const char *const names[] = {
+		"vitadormant",
+		"vitasleepdist",
+		"vitadormantspikes",
+		"vitasectorskip",
+		"vitaminefast",
+		"vitaspikeride",
+		"vitaaithrottle",
+		"vitadecorskip",
+		"vitaguardthrottle",
+		"vitafarfire",
+		"vitastaticfar",
+		"vitaspikewait",
+		"vitaspikefar",
+		"vitamodelqueue",
+		"vitarainbatch",
+		"vitabarrelsleep",
+		"vitazones",
+		"vitazoneradius",
+		"vitazonesections",
+		"vitazonelevel",
+		"vitafastskip",
+		"vitapreload",
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof names / sizeof *names; i++)
+	{
+		consvar_t *cv = CV_FindVar(names[i]);
+		if (cv && stricmp(cv->string, cv->defaultvalue))
+		{
+			CONS_Printf("%s: \"%s\" from the old config ignored\n", cv->name, cv->string);
+			CV_Set(cv, cv->defaultvalue);
+		}
+	}
 }
 void P_DormantResetStats(void)
 {
@@ -591,16 +635,16 @@ static boolean DormantEligible(mobj_t *mo)
 #define ZONE_SETTLE 10
 #define ZONE_MINAWAKE (3*TICRATE)
 
-static consvar_t cv_zones = CVAR_INIT("vitazones", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_zones = CVAR_INIT("vitazones", "On", 0, CV_OnOff, NULL);
 static CV_PossibleValue_t zone_radius_cons[] = {{1024, "MIN"}, {16384, "MAX"}, {0, NULL}};
-static consvar_t cv_zoneradius = CVAR_INIT("vitazoneradius", "3072", CV_SAVE, zone_radius_cons, NULL);
+static consvar_t cv_zoneradius = CVAR_INIT("vitazoneradius", "3072", 0, zone_radius_cons, NULL);
 // Testing aid: notes about sections and sleepers in the log file. Never on
 // screen, off by default and not saved.
 static consvar_t cv_zonelog = CVAR_INIT("vitazonelog", "Off", 0, CV_OnOff, NULL);
 // Sections per level: 0 = Auto (one per ~800 objects, 3 to 6), or a fixed
 // 3 to 8. Never more than the level has route points.
 static CV_PossibleValue_t zone_sections_cons[] = {{0, "MIN"}, {8, "MAX"}, {0, NULL}};
-static consvar_t cv_zonesections = CVAR_INIT("vitazonesections", "0", CV_SAVE, zone_sections_cons, NULL);
+static consvar_t cv_zonesections = CVAR_INIT("vitazonesections", "0", 0, zone_sections_cons, NULL);
 #define ZONE_OBJS_PER_SECTION 800
 // How hard large levels (2000+ objects) are cut:
 //   Normal: a few big sections, everything in the player's section runs
@@ -609,7 +653,7 @@ static consvar_t cv_zonesections = CVAR_INIT("vitazonesections", "0", CV_SAVE, z
 //   Max:    same with 1536 and 2048
 // Smaller levels always use Normal.
 static CV_PossibleValue_t zone_level_cons[] = {{0, "Normal"}, {1, "Strong"}, {2, "Max"}, {0, NULL}};
-static consvar_t cv_zonelevel = CVAR_INIT("vitazonelevel", "Strong", CV_SAVE, zone_level_cons, NULL);
+static consvar_t cv_zonelevel = CVAR_INIT("vitazonelevel", "Strong", 0, zone_level_cons, NULL);
 #define ZONE_BIGLEVEL 2000
 static boolean zone_big;
 static INT32 ZoneRadius(void)
@@ -1012,7 +1056,7 @@ static boolean ZoneHardSleep(mobj_t *mo)
 
 // Skip sleepers straight from the object list. Off = old behaviour, where
 // every sleeping object is loaded and asked again each tic.
-static consvar_t cv_fastskip = CVAR_INIT("vitafastskip", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_fastskip = CVAR_INIT("vitafastskip", "On", 0, CV_OnOff, NULL);
 boolean P_ZoneFastSkip(void)
 {
 	return zone_on && cv_fastskip.value;

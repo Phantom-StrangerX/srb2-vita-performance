@@ -51,6 +51,7 @@
 #include "m_menu.h"
 #include "m_misc.h"
 #include "p_setup.h"
+#include "p_dormant.h"
 #include "p_saveg.h"
 #include "r_main.h"
 #include "r_local.h"
@@ -1580,6 +1581,9 @@ void D_SRB2Main(void)
 
 	//--------------------------------------------------------- CONFIG.CFG
 	M_FirstLoadConfig(); // WARNING : this do a "COM_BufExecute()"
+#ifdef __vita__
+	P_DormantAfterConfig();
+#endif
 
 	if (M_CheckParm("-gamedata") && M_IsNextParm())
 	{

@@ -7522,7 +7522,7 @@ static void HWR_TogglePaletteRendering(void)
 // Load what the level uses during the loading screen. Otherwise every
 // texture, sprite and model is read from the memory card, converted and
 // uploaded the first time it comes into view, in the middle of play.
-static consvar_t cv_preload = CVAR_INIT ("vitapreload", "On", CV_SAVE, CV_OnOff, NULL);
+static consvar_t cv_preload = CVAR_INIT ("vitapreload", "On", 0, CV_OnOff, NULL);
 hwr_preload_t hwr_preload;
 #define PRELOAD_MAXUS (12*1000*1000)
 #define PRELOAD_MINFREE (32u << 20)
