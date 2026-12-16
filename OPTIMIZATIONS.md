@@ -83,7 +83,7 @@ On the Vita most of the time goes into running thousands of objects 35 times a s
 
 ## Fewer enemies and spikes, your choice
 
-New in 1.1, under **Options > Video Options > Level**. Both are Full by default, which is the original level.
+Not needed for normal play since 1.1.1. New in 1.1, under **Options > Video Options > Level**. Both are Full by default, which is the original level.
 
 | Menu | Setting | Choices |
 | --- | --- | --- |
@@ -109,6 +109,9 @@ The speed settings without a menu entry were saved in `config.cfg`. Early builds
 (`vitazones`) off and saved that, and closing the game during a title screen demo could save all sleeping
 as off. Every later version then kept it off without showing it, which made Deep Sea take two to three times as
 long in game logic (Vita3K). These settings are no longer saved, and old saved values are ignored.
+
+Found on a real Vita with `vitadormant "Off"` in its `config.cfg`. With 1.1.1 it runs as it should again,
+with every enemy and spike in place.
 
 ## Off by default
 

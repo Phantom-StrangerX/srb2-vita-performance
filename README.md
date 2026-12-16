@@ -28,9 +28,15 @@ Large levels are split into sections whose objects sleep until you come near, re
 
 The levels are complete by default: nothing is removed or moved unless you choose to with the options below.
 
-## Still slow? Fewer enemies and spikes
+## Was it slow for you? Get 1.1.1
 
-New in 1.1, a [test version](../../releases) for now: **Options > Video Options > Level** has two settings that help the frame rate in the heaviest levels, such as Deep Sea and Castle Eggman:
+Versions 1.0 and 1.1 could get stuck with their biggest speed up, sleeping objects, switched off. The setting was saved in `config.cfg` and is in no menu, so nothing showed it, and installing a newer version did not help. Every spike, mine and enemy in the level then ran all the time, and levels like Deep Sea struggled.
+
+1.1.1 fixes this by itself: install it over your version, there is nothing to edit. On a real Vita that had the problem, it runs as it should again, with all enemies and spikes in place.
+
+## Optional: fewer enemies and spikes
+
+You should not need this. If you want some extra speed in the heaviest levels anyway, **Options > Video Options > Level** has two settings:
 
 | Setting | Choices | Default |
 | --- | --- | --- |
