@@ -1027,6 +1027,8 @@ static menuitem_t MP_PlayerSetupMenu[] =
 #ifdef __vita__
 extern consvar_t cv_sonicstop; // p_user.c
 extern consvar_t cv_chasesleep; // p_dormant.c
+extern consvar_t cv_enemyamount; // p_dormant.c
+extern consvar_t cv_spikeamount; // p_dormant.c
 #endif
 static menuitem_t OP_MainMenu[] =
 {
@@ -1350,16 +1352,24 @@ static menuitem_t OP_VideoOptionsMenu[] =
 	{IT_STRING | IT_CVAR, NULL, "Draw Distance",             &cv_drawdist,        166},
 	{IT_STRING | IT_CVAR, NULL, "Weather Draw Dist.",        &cv_drawdist_precip, 171},
 	{IT_STRING | IT_CVAR, NULL, "NiGHTS Hoop Draw Dist.",    &cv_drawdist_nights, 176},
+#ifdef __vita__
+	// Both count from the next time a level is loaded
+	{IT_STRING | IT_CVAR, NULL, "Enemy Amount",              &cv_enemyamount,     181},
+	{IT_STRING | IT_CVAR, NULL, "Spike Amount",              &cv_spikeamount,     186},
+#define LEVELOPTS 10
+#else
+#define LEVELOPTS 0
+#endif
 
-	{IT_HEADER, NULL, "Diagnostic", NULL, 184},
-	{IT_STRING | IT_CVAR, NULL, "Show FPS",                  &cv_ticrate,         190},
-	{IT_STRING | IT_CVAR, NULL, "Clear Before Redraw",       &cv_homremoval,      195},
-	{IT_STRING | IT_CVAR, NULL, "Show \"FOCUS LOST\"",       &cv_showfocuslost,   200},
+	{IT_HEADER, NULL, "Diagnostic", NULL, 184 + LEVELOPTS},
+	{IT_STRING | IT_CVAR, NULL, "Show FPS",                  &cv_ticrate,         190 + LEVELOPTS},
+	{IT_STRING | IT_CVAR, NULL, "Clear Before Redraw",       &cv_homremoval,      195 + LEVELOPTS},
+	{IT_STRING | IT_CVAR, NULL, "Show \"FOCUS LOST\"",       &cv_showfocuslost,   200 + LEVELOPTS},
 
 #ifdef HWRENDER
-	{IT_HEADER, NULL, "Renderer", NULL, 208},
-	{IT_CALL | IT_STRING, NULL, "OpenGL Options...",         M_OpenGLOptionsMenu, 214},
-	{IT_STRING | IT_CVAR, NULL, "FPS Cap",                   &cv_fpscap,          219},
+	{IT_HEADER, NULL, "Renderer", NULL, 208 + LEVELOPTS},
+	{IT_CALL | IT_STRING, NULL, "OpenGL Options...",         M_OpenGLOptionsMenu, 214 + LEVELOPTS},
+	{IT_STRING | IT_CVAR, NULL, "FPS Cap",                   &cv_fpscap,          219 + LEVELOPTS},
 #endif
 };
 

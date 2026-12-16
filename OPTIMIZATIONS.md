@@ -7,12 +7,13 @@ Changes made 13 to 16 December 2026.
 The sleeping objects, cheaper collision checks, render thread, culling, benchmark and the whole
 port were already there in 0.5.1 and are KiddRwxSsj's work. This version builds on them.
 
-**The levels are unchanged: no object was removed or moved.** The game logic shortcuts work in
+**The levels are complete by default: no object is removed or moved** unless you lower Enemy Amount or
+Spike Amount in the menu (see below). The game logic shortcuts work in
 single player only. They are off in netgames and demos, where the game has to run exactly like on PC.
 
 ## Results
 
-Played on a real Vita with the 60 FPS limit, 3D models on, Sonic with Tails following:
+Version 1.0, played on a real Vita with the 60 FPS limit, 3D models on, Sonic with Tails following:
 
 | Zone | Result |
 | --- | --- |
@@ -40,10 +41,14 @@ On the Vita most of the time goes into running thousands of objects 35 times a s
    longer has to be loaded from the Vita's slow memory every tic just to find out it is asleep.
 3. **Shorter sleep distance** (`vitasleepdist`, 1024). 0.5.1 used 4096 under the name `dormantdist`.
 4. **Spikes and stalagmites can sleep** (`vitadormantspikes`, on). They stay solid and still hurt.
-   Pop-up spikes always stay awake, so their rhythm does not change.
+   Pop-up spikes do not sleep, so their rhythm does not change (but see 6).
 5. **Moving floors and crushers** (`vitasectorskip`, on). Each object was checked twice per move. The
    second check is skipped for things that cannot be crushed.
 6. **Spikes riding moving floors** (`vitaspikeride`, on) skip their collision check when far away.
+   - New in 1.1 (`vitaspikefar`, on): the floor itself no longer gives each far away spike on it a full
+     check at every move. The spike just follows the floor. Those checks also kept the spikes awake.
+   - New in 1.1 (`vitaspikewait`, on): **pop-up spikes** only count their timer until they are due to
+     move, with the same rhythm. Castle Eggman 1 has over 800 of them.
 7. **Big mines** (`vitaminefast`, on) bob without being re-registered on the map every tic, and skip
    movement checks when idle and far away.
 8. **Crushclaws** (`vitaaithrottle`, on) look for a player every 4th tic instead of every tic. They
@@ -76,6 +81,22 @@ On the Vita most of the time goes into running thousands of objects 35 times a s
     could run out of it. They are now freed between levels.
 21. **Smaller 3D models in memory**, and a leak of their index data fixed.
 
+## Fewer enemies and spikes, your choice
+
+New in 1.1, under **Options > Video Options > Level**. Both are Full by default, which is the original level.
+
+| Menu | Setting | Choices |
+| --- | --- | --- |
+| Enemy Amount | `vitaenemies` | 25%, 50%, 75%, Full |
+| Spike Amount | `vitaspikes` | 25%, 50%, 75%, Full |
+
+They count from the next time a level loads, and always leave out the same ones. Bosses, big mines,
+Spring Shells and objects with a tag always stay. They do nothing in netgames, demos, record attack,
+NiGHTS and special stages.
+
+With both at 50%, the game logic of the 21 main levels together took about 13% less time than with
+both at Full (Vita3K, at the start of each level). Levels full of spikes gain the most.
+
 ## Added, not an optimization
 
 - **Sonic-Stop** (`sonicstop`, on). Circle brakes on the ground and does a ground pound in the air.
@@ -107,5 +128,9 @@ Mostly in the Vita3K emulator, comparing the game with each change on and off:
 - Skipped objects: about 52,000 checked in nine levels, none were in view
 - Joined models: all 165 compared with the originals, no differences
 - Red Volcano: flames, lava and lavafalls in the same places at the same times
+
+- Spikes in 1.1: position, timer and state of every awake spike in Deep Sea and Castle Eggman compared
+  with the new shortcuts on and off, also while switching between near and far, no differences
+- 1.1 against 1.0 in Deep Sea and Castle Eggman, 11 places, two runs each: 9% less time in game logic
 
 The emulator could not show 3D models, so those were only seen on a real Vita.

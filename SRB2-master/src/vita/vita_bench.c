@@ -202,7 +202,7 @@ void VITA_BenchInit(void)
 		{
 			static const char *names[] = {"vitadormant", "vitasleepdist", 
 				"vitadecorskip", "vitabarrelsleep", "vitaguardthrottle", "vitafarfire", "vitastaticfar",
-				"vitazones", "vitazoneradius", "vitazonesections", "vitazonelevel", "vitapreload", "vitamodelqueue", "vitarainbatch", "vitafastskip", "gr_models"};
+				"vitazones", "vitazoneradius", "vitazonesections", "vitazonelevel", "vitapreload", "vitamodelqueue", "vitarainbatch", "vitafastskip", "vitaspikewait", "vitaspikefar", "vitaenemies", "vitaspikes", "gr_models"};
 			size_t n;
 			fprintf(out, "Settings:");
 			for (n = 0; n < sizeof names / sizeof *names; n++)

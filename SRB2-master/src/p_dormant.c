@@ -30,6 +30,7 @@ static UINT64 zone_hard_total, zone_tics;
 #define DORMANT_DIRTY 2u
 #define DORMANT_REFRESH 4u
 #define DORMANT_WAKE 8u
+#define DORMANT_RODE 16u // followed its platform without a full check: see P_SpikeRideFar
 
 boolean p_dormant_active, p_dormant_used;
 static boolean dormant_requested, dormant_forced;
@@ -245,6 +246,111 @@ boolean P_LavafallWait(mobj_t *mo)
 	return true;
 }
 
+#define SPIKE_FAR (1024*FRACUNIT)
+
+// Pop-up spikes between two moves: all that happens each tic is their timer
+// counting down. Do just that. The tic that moves them, and the moving frames
+// themselves, take the normal path, so the rhythm is exactly the same.
+static consvar_t cv_spikewait = CVAR_INIT("vitaspikewait", "On", CV_SAVE, CV_OnOff, NULL);
+boolean P_PopSpikeWait(mobj_t *mo)
+{
+	if ((mo->type != MT_SPIKE && mo->type != MT_WALLSPIKE) || !cv_spikewait.value
+		|| mo->fuse <= 1 || mo->tics != -1 || (mo->flags & (MF_SCENERY|MF_NOTHINK|MF_PUSHABLE))
+		|| mo->health <= 0 || mo->momx || mo->momy || mo->momz
+		|| mo->scale != mo->destscale || leveltime <= 2*TICRATE
+		|| (mo->dormant_flags & ~DORMANT_RODE) || mo->zone_flags || mo->target || mo->tracer || mo->hnext || mo->hprev
+		|| mo->dontdrawforviewmobj || (mo->flags2 & (MF2_SKULLFLY|MF2_FIRING))
+		|| (mo->eflags & (MFE_PUSHED|MFE_SPRUNG|MFE_JUSTHITFLOOR|MFE_TRACERANGLE)) || mo->pmomz
+		|| !mo->subsector || (mo->subsector->sector->flags & MSF_TRIGGERLINE_MOBJ)
+		|| DormantBlocked() || LUA_DormantHook(mo->type))
+		return false;
+	// Resting on its floor or ceiling, the normal path has nothing to check.
+	// Otherwise it looks for things touching it, which only matters near players.
+	if (!(mo->eflags & MFE_ONGROUND)
+		|| ((mo->eflags & MFE_VERTICALFLIP) ? mo->z + mo->height != mo->ceilingz : mo->z != mo->floorz)
+		|| P_IsObjectInGoop(mo))
+	{
+		if (!(mo->flags & MF_NOGRAVITY)
+			&& ((mo->eflags & MFE_VERTICALFLIP) ? mo->z + mo->height != mo->ceilingz : mo->z != mo->floorz))
+			return false; // it may be falling
+		if (!NoPlayerNear(mo, SPIKE_FAR))
+			return false;
+	}
+	if ((mo->dormant_flags & DORMANT_RODE) && !NoPlayerNear(mo, SPIKE_FAR))
+		return false; // the normal path gives it a full check first
+	mo->fuse--;
+	return true;
+}
+
+// Spikes resting on a moving platform, far from every player. Each move gave
+// every one of them a full collision check, which also counted as a touch, so
+// they never slept. All that comes of it is that they follow the platform: do
+// just that. The full check is made up for when a player gets near.
+static consvar_t cv_spikefar = CVAR_INIT("vitaspikefar", "On", CV_SAVE, CV_OnOff, NULL);
+static boolean P_SpikeRideFar(mobj_t *mo)
+{
+	const boolean flip = (mo->eflags & MFE_VERTICALFLIP) != 0;
+	const sector_t *sec;
+	ffloor_t *rover;
+	fixed_t z;
+
+	if (mo->type != MT_SPIKE || !cv_spikefar.value || !p_dormant_active || leveltime <= 2*TICRATE
+		|| (mo->flags & (MF_NOCLIPHEIGHT|MF_NOBLOCKMAP|MF_NOGRAVITY)) || mo->health <= 0
+		|| mo->momx || mo->momy || mo->momz || mo->scale != mo->destscale || !mo->subsector
+		|| (mo->dormant_flags & (DORMANT_WAKE|DORMANT_DIRTY|DORMANT_REFRESH)) || DormantBlocked())
+		return false;
+	rover = flip ? mo->ceilingrover : mo->floorrover;
+	if (!rover || (rover->fofflags & (FOF_EXISTS|FOF_SOLID)) != (FOF_EXISTS|FOF_SOLID)
+		|| (rover->fofflags & (FOF_SWIMMABLE|FOF_GOOWATER|FOF_QUICKSAND))
+		|| (flip ? *rover->b_slope : *rover->t_slope)
+		|| (flip ? mo->z + mo->height != mo->ceilingz : mo->z != mo->floorz))
+		return false;
+	sec = mo->subsector->sector;
+	if (flip ? (sec->c_slope || *rover->bottomheight > sec->ceilingheight)
+		: (sec->f_slope || *rover->topheight < sec->floorheight))
+		return false; // the platform went into the level's own floor or ceiling
+	if (!NoPlayerNear(mo, SPIKE_FAR))
+		return false;
+	if (flip)
+	{
+		z = *rover->bottomheight;
+		mo->ceilingz = z;
+		mo->z = z - mo->height;
+	}
+	else
+		mo->z = mo->floorz = *rover->topheight;
+	mo->dormant_flags |= DORMANT_RODE;
+	return true;
+}
+
+// Options > Video Options > Level: leave out some spikes or enemies when a
+// level loads, to help the frame rate. Full (the default) is the real level.
+// In quarters. Bosses, mines (some open walls), spring shells (some are needed
+// to get up) and anything the level refers to by tag always stay.
+static CV_PossibleValue_t amount_cons[] = {{1, "25%"}, {2, "50%"}, {3, "75%"}, {4, "Full"}, {0, NULL}};
+consvar_t cv_enemyamount = CVAR_INIT("vitaenemies", "Full", CV_SAVE, amount_cons, NULL); // also in m_menu.c
+consvar_t cv_spikeamount = CVAR_INIT("vitaspikes", "Full", CV_SAVE, amount_cons, NULL); // also in m_menu.c
+boolean P_LeaveOutMapThing(const mapthing_t *mthing, mobjtype_t type)
+{
+	INT32 quarters;
+
+	if (type == MT_BIGMINE || type == MT_SPRINGSHELL || type == MT_YELLOWSHELL || type == MT_ROSY)
+		return false; // enemies to the game, but levels rely on them (and Amy is a friend)
+	if (type == MT_SPIKE || type == MT_WALLSPIKE)
+		quarters = cv_spikeamount.value;
+	else if (type < MT_FIRSTFREESLOT && (mobjinfo[type].flags & (MF_ENEMY|MF_BOSS)) == MF_ENEMY)
+		quarters = cv_enemyamount.value;
+	else
+		return false;
+
+	if (quarters >= 4 || DormantBlocked() || modeattacking || (maptol & TOL_NIGHTS) || G_IsSpecialStage(gamemap)
+		|| Tag_FGet(&mthing->tags)
+		|| mthing < mapthings || mthing >= mapthings + nummapthings)
+		return false;
+	// Spreads the gaps evenly, and always picks the same ones in a level
+	return (INT32)(((UINT32)(mthing - mapthings) * 2654435769u) >> 30) >= quarters;
+}
+
 // 3D models: queue their drawing on the render thread instead of making the
 // game wait for it (no visual change). Off = old behaviour.
 static consvar_t cv_modelqueue = CVAR_INIT("vitamodelqueue", "On", CV_SAVE, CV_OnOff, NULL);
@@ -355,6 +461,10 @@ void P_DormantInit(void)
 		CV_RegisterVar(&cv_sonicstop);
 	}
 	CV_RegisterVar(&cv_farfire);
+	CV_RegisterVar(&cv_spikewait);
+	CV_RegisterVar(&cv_spikefar);
+	CV_RegisterVar(&cv_enemyamount);
+	CV_RegisterVar(&cv_spikeamount);
 	CV_RegisterVar(&cv_staticfar);
 	CV_RegisterVar(&cv_zones);
 	CV_RegisterVar(&cv_zonelevel);
@@ -941,7 +1051,9 @@ boolean P_DormantSkip(mobj_t *mo)
 	// Only when a moving sector was put off meanwhile (P_DormantClip). The
 	// height clip is not harmless otherwise: springs set into a platform, or
 	// packed together, get lifted on top of it.
-	if ((mo->dormant_flags & DORMANT_DIRTY) && !(mo->dormant_flags & DORMANT_REFRESH))
+	if (((mo->dormant_flags & DORMANT_DIRTY)
+		|| ((mo->dormant_flags & DORMANT_RODE) && !NoPlayerNear(mo, SPIKE_FAR)))
+		&& !(mo->dormant_flags & DORMANT_REFRESH))
 	{
 		mo->dormant_flags = DORMANT_REFRESH;
 		dormant_refreshes++;
@@ -970,6 +1082,18 @@ boolean P_ZoneTouchWakes(mobj_t *t)
 
 boolean P_DormantClip(mobj_t *mo)
 {
+	if (mo->zone_flags & ZONE_HARD)
+	{
+		// Put off before, and nothing woke it since: no need to ask it all again
+		if (cv_spikefar.value && p_dormant_active
+			&& (mo->dormant_flags & (DORMANT_ASLEEP|DORMANT_DIRTY|DORMANT_WAKE)) == (DORMANT_ASLEEP|DORMANT_DIRTY))
+		{
+			dormant_clips++;
+			return true;
+		}
+	}
+	else if (P_SpikeRideFar(mo))
+		return true;
 	if (p_dormant_active && !(mo->flags & MF_PUSHABLE)
 		&& (mo->dormant_flags & DORMANT_ASLEEP) && DormantEligible(mo))
 	{

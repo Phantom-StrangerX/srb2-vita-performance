@@ -10172,6 +10172,7 @@ void P_MobjThinker(mobj_t *mobj)
 	I_Assert(mobj != NULL);
 	I_Assert(!P_MobjWasRemoved(mobj));
 
+	if (P_PopSpikeWait(mobj)) return;
 	if (P_DORMANT_SKIP(mobj)) return;
 	if (P_LavafallWait(mobj)) return;
 
@@ -13623,6 +13624,9 @@ mobj_t *P_SpawnMapThing(mapthing_t *mthing)
 
 		i = P_GetMobjtypeSubstitute(mthing, i);
 		if (i == MT_NULL) // Don't spawn mobj
+			return mobj;
+
+		if (P_LeaveOutMapThing(mthing, i))
 			return mobj;
 	}
 

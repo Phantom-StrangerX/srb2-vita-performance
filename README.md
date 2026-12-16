@@ -24,7 +24,27 @@ This is an unofficial modified version, not made or endorsed by KiddRwxSsj, Soni
 
 ## What is different
 
-Large levels are split into sections whose objects sleep until you come near, repeated work in game logic and lighting is gone, 3D models and weather are cheaper to draw, and levels load their graphics before you start. No level object was removed or moved. Circle is a new brake and ground pound, which you can turn off. See the [detailed list](OPTIMIZATIONS.md).
+Large levels are split into sections whose objects sleep until you come near, repeated work in game logic and lighting is gone, 3D models and weather are cheaper to draw, and levels load their graphics before you start. Circle is a new brake and ground pound, which you can turn off. See the [detailed list](OPTIMIZATIONS.md).
+
+The levels are complete by default: nothing is removed or moved unless you choose to with the options below.
+
+## Still slow? Fewer enemies and spikes
+
+New in 1.1, a [test version](../../releases) for now: **Options > Video Options > Level** has two settings that help the frame rate in the heaviest levels, such as Deep Sea and Castle Eggman:
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| **Enemy Amount** | 25%, 50%, 75%, Full | Full |
+| **Spike Amount** | 25%, 50%, 75%, Full | Full |
+
+<p align="center">
+  <img src="screenshots/level-options.png" alt="Enemy Amount and Spike Amount in the Video Options menu" width="600">
+</p>
+
+- A change counts from the next time a level loads. Set them back to Full to get the original level again.
+- Bosses, mines (some of them open walls), Spring Shells and objects a level's own triggers refer to always stay.
+- With fewer enemies, gates that open when a room is cleared can open sooner.
+- They do nothing in netgames, demos, record attack, NiGHTS and special stages.
 
 ## Install
 
